@@ -165,7 +165,8 @@ Without the line with `write`, the login can see the list, but no passwords, and
 - **The clock matters.** End dates only work if the time of the router is right. The page shows whether
   it is synchronized.
 - **The history and the log contain personal data.** Administrators can see when guests were online, and
-  with which device. Tell your guests, as the law may require it. Hosts see only whether a guest is online.
+  with which device. Tell your guests, as the law may require it. Hosts see only whether a guest is online,
+  and when they were last seen.
 - **Uninstalling deletes the guests and settings.** Your certificates in `/etc/peaphole/` stay.
 
 ## Changing the configuration by hand
