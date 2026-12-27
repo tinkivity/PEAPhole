@@ -4,14 +4,16 @@ import type { Browser, Page } from '@playwright/test';
 export const ROOT = { name: 'root', password: 'example-root-password' };
 export const HOST = { name: 'host', password: 'example-host-password' };
 
+const START = '/cgi-bin/luci/';
 const GUESTS = '/cgi-bin/luci/admin/services/peaphole/guests';
 const SETTINGS = '/cgi-bin/luci/admin/services/peaphole/settings';
 
-// Logs in, and collects the errors that the pages report from then on
-export async function logIn(page: Page, user: { name: string; password: string }): Promise<string[]> {
+// Logs in, and collects the errors that the pages report from then on. To open a page of PEAPhole,
+// log in there: LuCI's start page would still be loading, and report canceled requests as errors
+async function logInAt(page: Page, path: string, user: { name: string; password: string }): Promise<string[]> {
 	const errors: string[] = [];
 
-	await page.goto('/cgi-bin/luci/');
+	await page.goto(path);
 	await page.locator('input[name=luci_username]').fill(user.name);
 	await page.locator('input[name=luci_password]').fill(user.password);
 	page.on('pageerror', error => errors.push(error.message));
@@ -56,9 +58,29 @@ export async function resetRouter(page: Page): Promise<void> {
 	expect(result).toEqual({ ok: true });
 }
 
+export function logIn(page: Page, user: { name: string; password: string }): Promise<string[]> {
+	return logInAt(page, START, user);
+}
+
 export async function openGuests(page: Page): Promise<void> {
 	await page.goto(GUESTS);
 	await expect(page.getByRole('heading', { name: 'Guests' })).toBeVisible();
+}
+
+export async function logInToGuests(page: Page): Promise<string[]> {
+	const errors = await logInAt(page, GUESTS, ROOT);
+
+	await expect(page.getByRole('heading', { name: 'Guests' })).toBeVisible();
+
+	return errors;
+}
+
+export async function logInToSettings(page: Page): Promise<string[]> {
+	const errors = await logInAt(page, SETTINGS, ROOT);
+
+	await expect(page.getByRole('heading', { name: 'PEAPhole settings' })).toBeVisible();
+
+	return errors;
 }
 
 export async function openSettings(page: Page): Promise<void> {

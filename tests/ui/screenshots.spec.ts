@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { HOST, ROOT, addGuest, guestRow, logIn, openGuests, openPhone, openSettings, resetRouter } from './helpers.ts';
+import { HOST, addGuest, guestRow, logIn, logInToGuests, openPhone, openSettings, resetRouter } from './helpers.ts';
 
 // Pictures for the README, only on request: SCREENSHOTS=1 npm run test:ui -- screenshots
 test.skip(!process.env.SCREENSHOTS, 'Only on request');
@@ -9,8 +9,7 @@ const DIRECTORY = 'docs/images';
 test('pictures for the README', async ({ baseURL, browser, page }) => {
 	await resetRouter(page);
 	await page.setViewportSize({ width: 1000, height: 640 });
-	await logIn(page, ROOT);
-	await openGuests(page);
+	await logInToGuests(page);
 
 	for (const [ name, validity, note ] of [
 		[ 'example.neighbor', '1 day', '' ],

@@ -1,12 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { HOST, ROOT, addGuest, guestRow, logIn, openGuests, openPhone, resetRouter } from './helpers.ts';
+import { HOST, addGuest, guestRow, logIn, logInToGuests, openPhone, resetRouter } from './helpers.ts';
 
 test.beforeEach(({ page }) => resetRouter(page));
 
 test('a guest from adding to removing', async ({ page }) => {
-	const errors = await logIn(page, ROOT);
-
-	await openGuests(page);
+	const errors = await logInToGuests(page);
 	await addGuest(page, 'exampleguest', '1 week', '<b>Example</b> note');
 
 	const card = page.locator('.peaphole-card');
@@ -47,8 +45,7 @@ test('a guest from adding to removing', async ({ page }) => {
 });
 
 test('bad input is explained and nothing is added', async ({ page }) => {
-	await logIn(page, ROOT);
-	await openGuests(page);
+	await logInToGuests(page);
 	await page.getByRole('button', { name: 'Add guest' }).click();
 
 	const dialog = page.locator('.modal');
@@ -67,8 +64,7 @@ test('bad input is explained and nothing is added', async ({ page }) => {
 });
 
 test('the printed page contains only the card', async ({ page }) => {
-	await logIn(page, ROOT);
-	await openGuests(page);
+	await logInToGuests(page);
 	await addGuest(page, 'printed', '1 day');
 	await page.emulateMedia({ media: 'print' });
 	await expect(page.locator('.peaphole-card dl')).toBeVisible();

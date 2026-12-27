@@ -1,12 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { ROOT, logIn, openGuests, openSettings, resetRouter, saveSettings } from './helpers.ts';
+import { logInToSettings, openGuests, openSettings, resetRouter, saveSettings } from './helpers.ts';
 
 test.beforeEach(({ page }) => resetRouter(page));
 
 test('settings are saved, and refused ones are explained', async ({ page }) => {
-	const errors = await logIn(page, ROOT);
-
-	await openSettings(page);
+	const errors = await logInToSettings(page);
 	await expect(page.locator('input[value="192.0.2.10"]')).toBeVisible();
 	expect(await page.content()).not.toContain('Example-Secret');
 
@@ -40,7 +38,7 @@ test('settings are saved, and refused ones are explained', async ({ page }) => {
 });
 
 test('switching the server off is shown to hosts', async ({ page }) => {
-	await logIn(page, ROOT);
+	await logInToSettings(page);
 
 	for (const on of [ false, true ]) {
 		await openSettings(page);
