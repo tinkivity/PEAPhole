@@ -85,7 +85,7 @@ LuCI page -> rpcd/ubus -> peaphole backend (ucode) -> UCI configuration
 | `root/etc/uci-defaults/80_peaphole` | Creates `/etc/config/peaphole_guests` (0600) and the daily cron line |
 | `root/etc/hotplug.d/ntp/80-peaphole` | Notes when the clock is synchronized |
 | `root/lib/upgrade/keep.d/luci-app-peaphole` | Keeps `/etc/peaphole/`, a place for the certificates, on a firmware upgrade |
-| `root/usr/libexec/peaphole` | Command line: `apply`, `stop`, `maintain` |
+| `root/usr/libexec/peaphole` | Command line: `apply`, `stop`, `maintain`, `uninstall` |
 | `root/usr/share/luci/menu.d/luci-app-peaphole.json` | Menu |
 | `root/usr/share/peaphole/` | FreeRADIUS templates and word list |
 | `root/usr/share/rpcd/acl.d/luci-app-peaphole.json` | Access rights |
@@ -252,6 +252,7 @@ ubus object `luci.peaphole`:
 - `card`: `ssid`, `name`, `password`, `expires`, `cert_name`, `cert_fingerprint`.
 - An access point in `set_settings` has `id`, `address` and `secret`. Without a new `secret`, the one
   stored for that `id` stays.
+- `expires` must fit into 32 bits, as ubus transports it that way. This is enough until 2038.
 - An error is `{ "error": "<code>", "message": "<English text>" }`. The page shows its own translated
   text for each code.
 
@@ -270,13 +271,21 @@ ubus object `luci.peaphole`:
 
 - Two ACL groups: `luci-app-peaphole` (administrator) and `luci-app-peaphole-guests` (host). An
   administrator who is not `root` needs both.
-- The host group allows only the host methods. It gives no access to UCI, files or other ubus objects.
-  `get_card` is in the write part of the group, so a read-only login sees no passwords.
+- The host group allows only the host methods, and what LuCI itself needs to show a page
+  **(verified)**: `session.access`, `luci.getFeatures`, `uci.get`, `uci.changes`, and read access to
+  the UCI file `luci`, which has only settings of the interface. Without the latter, LuCI reports an
+  expired session. All other UCI files stay closed, also to `uci.get`.
+- LuCI's own "Log out" needs the group `luci-base`, which can list all directories. PEAPhole has its own
+  menu entry for it instead, which the guest page shows to those who lack the other one.
+- `get_card` is in the write part of the host group, so a read-only login sees no passwords.
 - The README documents how to create a restricted LuCI login.
 - Files with passwords or secrets have mode 0600.
 - Passwords and shared secrets never appear in logs, process arguments, error messages or URLs.
 - No shell command is ever built from user input. Programs are started with an argument list.
-- All values are shown as text, never inserted as HTML.
+- All values are shown as text, never inserted as HTML. LuCI's `E()` inserts a plain string as HTML
+  **(verified)**, and only the strings in a list as text. A linter rule enforces lists. Otherwise, a host
+  could run a script in the browser of the administrator through the note of a guest.
+- The password disappears from the page when the card is closed.
 - Only PEAP with MSCHAPv2 is enabled on the guest server. TLS 1.2 is the only version: it is the
   required minimum, and FreeRADIUS advises against TLS 1.3 for EAP by default, as clients differ.
 - PEAPhole does not open any firewall port.
