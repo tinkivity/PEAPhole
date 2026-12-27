@@ -329,7 +329,9 @@ package has no compiled code, so it is the same on both.
 | 13 | Search all logs for a guest password | Not found |
 | 14 | Upgrade, then uninstall | Data kept on upgrade, clean system after uninstall |
 
-Later, on real hardware: first login with an iPhone and with an Android phone.
+Tested on real hardware on 2026-12-27, with an OpenWrt One that was also the access point, and an iPhone:
+login, comparing the certificate with the card, reconnecting, and going offline when the access ends.
+Still open: an Android phone, and an access point of another vendor.
 
 Automated checks on every change: linting, unit tests for the backend, a package build with the
 OpenWrt SDK, and the QEMU tests.
