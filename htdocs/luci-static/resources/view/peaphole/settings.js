@@ -12,6 +12,13 @@ const callSetSettings = rpc.declare({
 const TEXTS = [ 'ssid', 'listen_addr', 'cert', 'key', 'ca' ];
 const NUMBERS = [ 'listen_port', 'default_days', 'max_days', 'session_hours', 'retention_days' ];
 
+// The same rule as is_secret() in the backend. Not a regular expression, as that would confuse the
+// scanner for translations
+function isSecret(value) {
+	return value.length >= 16 && value.length <= 64 &&
+		[ ...value ].every(c => c > ' ' && c <= '~' && ![ '"', '\'', '\\', '`', '$' ].includes(c));
+}
+
 function errorText(result) {
 	switch (result.error) {
 	case 'invalid_settings':
@@ -94,7 +101,7 @@ return view.extend({
 			if (!value && map.data.get('json', section_id, 'has_secret') == 'true')
 				return true;
 
-			return /^[!#%&()*+,\-./0-9:;<=>?@A-Z[\]^_a-z{|}~]{16,64}$/.test(value) ||
+			return isSecret(value) ||
 				_('16 to 64 characters, without spaces, quotes, backslash, backtick and $');
 		};
 

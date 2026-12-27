@@ -21,14 +21,21 @@ const NUMBERS = {
 // changes that somebody has not committed yet must not take effect here
 function open_uci() {
 	// UCI can only write to a file that exists
-	if (!access(`/etc/config/${GUESTS}`))
-		open(`/etc/config/${GUESTS}`, 'w', 0600)?.close();
+	for (let config in [ SETTINGS, GUESTS ])
+		if (!access(`/etc/config/${config}`))
+			open(`/etc/config/${config}`, 'w', 0600)?.close();
 
 	return cursor('/etc/config', '/var/run/peaphole/uci');
 }
 
 function commit(uci, config) {
-	return chmod(`/etc/config/${config}`, 0600) && uci.commit(config) == true;
+	if (chmod(`/etc/config/${config}`, 0600) && uci.commit(config) == true)
+		return true;
+
+	// Or the change could take effect together with a later one
+	uci.revert(config);
+
+	return false;
 }
 
 export function load_settings() {

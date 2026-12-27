@@ -145,9 +145,9 @@ function start(port) {
 	const ubus = connect();
 	const old = find_instance(ubus);
 	const directory = `${RUN}/${fs.readlink(ACTIVE)}`;
-	const same = old?.running && old.command[-1] == directory;
+	const same = old?.command?.[-1] == directory;
 
-	if (same && listens(old.pid, port))
+	if (same && old.running && listens(old.pid, port))
 		return true;
 
 	ubus.call('service', 'set', {
@@ -169,7 +169,8 @@ function start(port) {
 	for (let waited = 0; waited < START_TIMEOUT; waited += POLL) {
 		const now = find_instance(ubus);
 
-		if (now?.running && now.pid != old?.pid) {
+		// With the same command, procd may just have started it again after it ended
+		if (now?.running && (same || now.pid != old?.pid)) {
 			if (listens(now.pid, port))
 				return true;
 
@@ -221,12 +222,12 @@ function read_problem(path, secrets) {
 			push(problems, problem);
 	}
 
-	let text = substr(join(' ', problems), 0, 500);
+	let text = join(' ', problems);
 
 	for (let secret in secrets)
 		text = join('***', split(text, secret));
 
-	return text;
+	return substr(text, 0, 500);
 }
 
 function same_content(a, b) {
@@ -360,7 +361,7 @@ export function check_certificate(settings) {
 		return;
 
 	if (cert.not_before > now || cert.not_after <= now)
-		return { ...failure('cert_invalid', 'The server certificate is expired or not valid yet'), field: 'cert' };
+		return { ...failure('cert_invalid', 'The server certificate is expired or not valid yet, according to the clock of the router'), field: 'cert' };
 
 	if (!run([ 'openssl', 'verify', '-partial_chain', '-purpose', 'sslserver',
 		'-CAfile', settings.ca, '-untrusted', settings.cert, settings.cert ]))
