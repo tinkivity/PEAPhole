@@ -3,6 +3,7 @@
 #   tests/vm.sh start          boots a machine that has the dependencies of PEAPhole, but not PEAPhole
 #   tests/vm.sh start-clean    boots a machine as downloaded
 #   tests/vm.sh ssh [CMD]      a shell on it, or one command
+#   tests/vm.sh wait           waits until it answers again, for example after a reboot
 #   tests/vm.sh prepare        only downloads and prepares the disk images
 #   tests/vm.sh stop           stops it and deletes its disk
 # VM_NAME (default: test) and VM_PORT (default: 21000) tell machines apart that run at the same time.
@@ -80,6 +81,11 @@ boot() { # DISK
 		-device virtio-net-pci,netdev=lan,romfile= \
 		-netdev user,id=wan -device virtio-net-pci,netdev=wan,romfile=
 
+	await
+}
+
+# Waits until the web server and SSH answer
+await() {
 	local end=$((SECONDS + 150))
 	until curl -s -m 3 --noproxy '*' -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/cgi-bin/luci/" | grep -q 403 &&
 		router true 2>/dev/null; do
@@ -145,7 +151,8 @@ case ${1:-} in
 	start) start ready ;;
 	start-clean) start clean ;;
 	prepare) prepare_images ready ;;
+	wait) rm -f "/tmp/peaphole-vm-$PORT"; await ;;
 	stop) halt; rm -rf "$DIR" ;;
 	ssh) shift; router "$@" ;;
-	*) die "usage: tests/vm.sh start | start-clean | ssh [CMD] | prepare | stop" ;;
+	*) die "usage: tests/vm.sh start | start-clean | ssh [CMD] | wait | prepare | stop" ;;
 esac

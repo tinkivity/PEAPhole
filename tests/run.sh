@@ -5,7 +5,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-GROUPS_ALL=(guest_server.GuestServer backend.Guests backend.Failures backend.Service roles.Roles ui)
+# The slowest first
+GROUPS_ALL=(package.Package backend.Guests guest_server.GuestServer backend.Service ui backend.Failures roles.Roles)
 WANTED=("$@")
 [ $# -gt 0 ] || WANTED=("${GROUPS_ALL[@]}")
 LOGS=build/test-logs
@@ -16,7 +17,11 @@ run_group() { # GROUP PORT
 	local start=$SECONDS status=1
 	{
 		tests/vm.sh stop
-		tests/vm.sh start && tests/deploy.sh tests/vm.sh ssh && sleep 1 &&
+		if [ "$1" = package.Package ]; then
+			tests/vm.sh start-clean
+		else
+			tests/vm.sh start && tests/deploy.sh tests/vm.sh ssh
+		fi &&
 			if [ "$1" = ui ]; then
 				PYTHONPATH=tests python3 tests/prepare_ui.py && npm run -s test:ui
 			else

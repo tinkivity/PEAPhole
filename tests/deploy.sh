@@ -16,4 +16,6 @@ tar --owner=0 --group=0 --mode=u=rwX,go=rX -cf - root htdocs | "$@" '
 	rm -f /etc/uci-defaults/80_peaphole
 	/etc/init.d/peaphole enable
 	rm -rf /tmp/luci-indexcache.* /tmp/luci-modulecache
-	/etc/init.d/rpcd reload'
+	/etc/init.d/rpcd reload
+	sleep 1
+	ubus -t 30 wait_for luci.peaphole'

@@ -65,7 +65,7 @@ class Roles(RouterTest):
             self.assertEqual(rpc("0" * 32, "luci.peaphole", method, {})[0], ACCESS_DENIED)
 
     def test_read_only_host(self):
-        ssh("uci -q del_list rpcd.peaphole_host.write=luci-app-peaphole-guests; uci commit rpcd; /etc/init.d/rpcd reload; sleep 1")
+        ssh("uci -q del_list rpcd.peaphole_host.write=luci-app-peaphole-guests; uci commit rpcd; /etc/init.d/rpcd reload; sleep 1; ubus -t 30 wait_for luci.peaphole")
         try:
             session = web_login("host", HOST_PASSWORD)
             self.assertEqual(rpc(session, "luci.peaphole", "list_guests", {})[0], OK)

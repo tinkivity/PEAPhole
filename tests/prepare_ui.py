@@ -18,7 +18,7 @@ add_list rpcd.peaphole_host.read='luci-app-peaphole-guests'
 add_list rpcd.peaphole_host.write='luci-app-peaphole-guests'
 commit rpcd
 END
-/etc/init.d/rpcd reload; sleep 1""")
+/etc/init.d/rpcd reload; sleep 1; ubus -t 30 wait_for luci.peaphole""")
 
 
 if __name__ == "__main__":

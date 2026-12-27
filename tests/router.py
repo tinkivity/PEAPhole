@@ -94,7 +94,8 @@ class Certificates:
         return text.strip().split("=")[1]
 
     def install(self):
-        ssh("mkdir -p /etc/peaphole")
+        # A new certificate is not valid yet if the router's clock is a second late
+        ssh(f"date -s @{int(time.time()) + 1} >/dev/null; mkdir -p /etc/peaphole")
         for name in ["ca.pem", "other-ca.pem", "server.pem", "server.key", "renewed.pem", "renewed.key"]:
             with open(self.path(name), encoding="ascii") as file:
                 write_file(f"/etc/peaphole/{name}", file.read())

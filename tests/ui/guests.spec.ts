@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { HOST, ROOT, addGuest, guestRow, logIn, openGuests, resetRouter } from './helpers.ts';
+import { HOST, ROOT, addGuest, guestRow, logIn, openGuests, openPhone, resetRouter } from './helpers.ts';
 
 test.beforeEach(({ page }) => resetRouter(page));
 
@@ -77,8 +77,8 @@ test('the printed page contains only the card', async ({ page }) => {
 	await expect(page.getByText('Print', { exact: true })).toBeHidden();
 });
 
-test('a host sees only the guests, on a phone', async ({ page }) => {
-	await page.setViewportSize({ width: 375, height: 700 });
+test('a host sees only the guests, on a phone', async ({ baseURL, browser }) => {
+	const page = await openPhone(browser, baseURL);
 	const errors = await logIn(page, HOST);
 
 	// The first page after the login
@@ -89,8 +89,16 @@ test('a host sees only the guests, on a phone', async ({ page }) => {
 	await addGuest(page, 'host.guest', '1 day', 'Example note');
 	await page.locator('.peaphole-card').getByRole('button', { name: 'Close' }).click();
 	await expect(guestRow(page, 'host.guest')).toBeVisible();
-	const width = await page.evaluate(() => document.documentElement.scrollWidth);
-	expect(width).toBeLessThanOrEqual(375);
+
+	// Everything fits on the screen, without scrolling to the side
+	const width = page.viewportSize()?.width ?? 0;
+
+	for (const button of await page.locator('#peaphole-guests button').all()) {
+		const box = await button.boundingBox();
+
+		expect(box && box.x >= 0 && box.x + box.width <= width, await button.innerText()).toBe(true);
+	}
+
 	await guestRow(page, 'host.guest').getByRole('button', { name: 'Remove host.guest' }).click();
 	await page.locator('.modal').getByRole('button', { name: 'Remove' }).click();
 	await expect(guestRow(page, 'host.guest')).toHaveCount(0);

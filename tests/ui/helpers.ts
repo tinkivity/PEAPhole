@@ -1,5 +1,5 @@
-import { expect } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { devices, expect } from '@playwright/test';
+import type { Browser, Page } from '@playwright/test';
 
 export const ROOT = { name: 'root', password: 'example-root-password' };
 export const HOST = { name: 'host', password: 'example-host-password' };
@@ -19,6 +19,20 @@ export async function logIn(page: Page, user: { name: string; password: string }
 	await expect(page.locator('input[name=luci_password]')).toHaveCount(0);
 
 	return errors;
+}
+
+// A page on a phone. LuCI's layout for phones depends on the size of the device, not of the window
+export async function openPhone(browser: Browser, baseURL: string | undefined): Promise<Page> {
+	const context = await browser.newContext({
+		...devices['iPhone SE'],
+		// Otherwise the screen size from playwright.config.ts applies
+		screen: devices['iPhone SE'].viewport,
+		baseURL, locale: 'en-US', timezoneId: 'Europe/Berlin'
+	});
+
+	context.setDefaultTimeout(7_000);
+
+	return context.newPage();
 }
 
 async function call(page: Page, session: string, object: string, method: string, params: object) {

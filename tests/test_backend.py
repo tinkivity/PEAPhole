@@ -153,6 +153,27 @@ class Failures(Backend):
         self.assertError(result, "save_failed")
         self.assertEqual(ssh(f"sha256sum {FILES}"), before)
         self.assertAccepted(login(self.certs, card["name"], card["password"]))
+        # The failed change must not take effect later
+        self.assertEqual(guest_names(), ["exampleguest"])
+        self.add("another")
+        self.assertEqual(guest_names(), ["another", "exampleguest"])
+
+    def test_missing_settings_file(self):
+        ssh("rm /etc/config/peaphole; /etc/init.d/peaphole reload")
+        self.assertFalse(ubus("get_status")["enabled"])
+        self.assertEqual(self.settings(), {"ok": True})
+        self.assertTrue(ubus("get_status")["running"])
+
+    def test_change_while_the_server_restarts(self):
+        for _ in range(3):
+            ssh("kill -9 $(ubus call service list '{\"name\":\"peaphole\"}' | "
+                "jsonfilter -e '@.peaphole.instances.guests.pid')")
+            # procd starts it again after five seconds
+            time.sleep(4.8)
+            started = time.time()
+            ssh("/etc/init.d/peaphole reload")
+            self.assertLess(time.time() - started, 8)
+            self.assertTrue(ubus("get_status")["running"])
 
 
 class Service(Backend):
@@ -213,6 +234,15 @@ class Service(Backend):
         self.assertIn("session", status["message"])
         ssh("uci set peaphole.main.session_hours=8; uci commit peaphole; /etc/init.d/peaphole reload")
         self.assertTrue(ubus("get_status")["check"])
+
+    def test_clock(self):
+        script = "/etc/hotplug.d/ntp/80-peaphole"
+        ssh("rm -f /var/state/dnsmasqsec")
+        for event, clock in [("ACTION=stratum stratum=3", True), ("ACTION=unsync stratum=16", False),
+                             ("ACTION=periodic stratum=2", True), ("ACTION=unsync", False), ("ACTION=step stratum=16", False)]:
+            with self.subTest(event=event):
+                ssh(f"{event} sh -c '. {script}'")
+                self.assertEqual(ubus("get_status")["clock"], clock)
 
     def test_restart_after_crash(self):
         ssh("kill -9 $(ubus call service list '{\"name\":\"peaphole\"}' | jsonfilter -e '@.peaphole.instances.guests.pid')")
