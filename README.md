@@ -36,9 +36,9 @@ Run on the router, which needs a connection to the internet:
 
 ```sh
 cd /tmp
-wget https://github.com/tinkivity/PEAPhole/releases/download/v0.1.0/luci-app-peaphole-0.1.0-r1.apk
+wget -O peaphole.apk https://github.com/tinkivity/PEAPhole/releases/download/v0.1.0/luci-app-peaphole-0.1.0-r1.apk
 apk update
-apk add --allow-untrusted ./luci-app-peaphole-0.1.0-r1.apk
+apk add --allow-untrusted ./peaphole.apk
 ```
 
 All versions and their checksums are on the
