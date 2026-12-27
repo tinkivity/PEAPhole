@@ -26,6 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: shellcheck -e SC2016 tests/*.sh luci-app-peaphole/root/etc/uci-defaults/80_peaphole luci-app-peaphole/root/etc/hotplug.d/ntp/80-peaphole
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gettext
       - run: tests/check-translations.sh
 
   package:

@@ -18,7 +18,14 @@ if [ ! -f "$SCANNER" ]; then
 fi
 
 mkdir -p build
-warnings=$(cd "$APP" && perl "$SCANNER" htdocs root 2>&1 >../build/peaphole.pot)
+if ! command -v xgettext >/dev/null; then
+	echo "xgettext is missing. Install gettext" >&2
+	exit 1
+fi
+warnings=$(cd "$APP" && perl "$SCANNER" htdocs root 2>&1 >../build/peaphole.pot) || {
+	echo "$warnings" >&2
+	exit 1
+}
 if [ -n "$warnings" ]; then
 	echo "$warnings" >&2
 	exit 1
