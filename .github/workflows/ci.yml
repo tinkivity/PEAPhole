@@ -3,6 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
+    # A version tag also publishes a release, if all jobs pass
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -102,3 +104,30 @@ jobs:
           path: |
             build/test-logs
             build/test-results
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [lint, package, router]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - name: Publish the tested package
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          cd packages
+          package=luci-app-peaphole-$version-r1.apk
+          # Fails if the tag does not match the version in the Makefile
+          sha256sum "$package" > SHA256SUMS
+          awk -v version="$version" '/^## /{ found = ($2 == version); next } found' ../CHANGELOG.md > notes.md
+          grep -q . notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "PEAPhole $version" --notes-file notes.md "$package" SHA256SUMS

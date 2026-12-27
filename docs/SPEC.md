@@ -345,7 +345,7 @@ OpenWrt SDK, and the QEMU tests.
 5. Roles: ACL groups and the restricted login, test 10 passes.
 6. Package: build, installation, upgrade and uninstall, tests 1 and 14 pass. README with screenshots
    that show example data only.
-7. Release 0.1.0: only after the owner agrees.
+7. Release 0.1.0. A version tag makes the workflow publish the tested package as a GitHub release.
 
 Ideas for later: end a running session immediately with a standard RADIUS Disconnect-Request (RFC
 5176) if the access point supports it, a card in several languages, a limit on devices per guest.

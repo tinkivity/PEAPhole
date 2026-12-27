@@ -32,14 +32,18 @@ PEAPhole does not configure access points, VLANs or the firewall, and has no cap
 
 ## Installation
 
-There is no release yet. The package is built by GitHub Actions: open the latest successful run of the
-workflow "CI" and download the artifact `packages`. Copy the file ending in `-r1.apk` to the router
-and run there:
+Run on the router, which needs a connection to the internet:
 
 ```sh
+cd /tmp
+wget https://github.com/tinkivity/PEAPhole/releases/download/v0.1.0/luci-app-peaphole-0.1.0-r1.apk
 apk update
-apk add --allow-untrusted /tmp/luci-app-peaphole-*.apk
+apk add --allow-untrusted ./luci-app-peaphole-0.1.0-r1.apk
 ```
+
+All versions and their checksums are on the
+[releases page](https://github.com/tinkivity/PEAPhole/releases). The package is not signed, which is
+why `apk` needs `--allow-untrusted`.
 
 If you build OpenWrt or packages yourself, you can add this repository as a feed instead. Add the line
 to `feeds.conf`, and then run the commands:
@@ -175,6 +179,9 @@ tests/check-translations.sh    # --update after a change of the texts
 tests/run.sh                   # all tests, on several virtual machines at once
 tests/run.sh roles.Roles ui    # only some
 ```
+
+To publish a version, set `PKG_VERSION`, describe it in `CHANGELOG.md` and push a tag such as `v0.1.0`.
+GitHub Actions then builds and tests the package, and creates the release if everything passes.
 
 To try it out, start a machine and copy the app to it:
 
