@@ -54,8 +54,9 @@ jobs:
             for release in 0 1; do
               sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=$release/" local/luci-app-peaphole/Makefile
               make package/luci-app-peaphole/compile NO_DEPS=1 V=s
-            done
-            cp bin/packages/*/local/luci-app-peaphole-*.apk /packages'
+              # The next build deletes this one
+              cp bin/packages/*/local/luci-app-peaphole-*.apk /packages
+            done'
           ls -l packages
       - uses: actions/upload-artifact@v7
         with:
