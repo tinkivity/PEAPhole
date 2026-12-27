@@ -1,0 +1,224 @@
+"""Unit tests, and acceptance tests 9, 11, 12 and 13: the ubus methods."""
+
+import json
+import time
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+
+from router import HERE, ROOT, SECRET, RouterTest, login, ssh, ubus, write_file
+
+FILES = "/etc/config/peaphole /etc/config/peaphole_guests /var/run/peaphole/active/accounts /var/run/peaphole/active/radiusd.conf"
+
+
+def snapshot():
+    return ssh(f"sha256sum {FILES}; ubus call service list '{{\"name\":\"peaphole\"}}' | grep pid")
+
+
+def guest_names():
+    return sorted(guest["name"] for guest in ubus("list_guests")["guests"])
+
+
+class Backend(RouterTest):
+    """Base class: switched on, and no guests, before every test."""
+
+    def setUp(self):
+        ssh("/etc/init.d/peaphole stop; : > /etc/config/peaphole_guests")
+        self.assertEqual(self.settings(), {"ok": True})
+
+    def add(self, name, days=1, **more):
+        result = ubus("add_guest", name=name, expires=self.in_days(days), **more)
+        self.assertNotIn("error", result)
+        return result["card"]
+
+
+class Guests(Backend):
+    """Adding, changing and removing guests, and what may be seen"""
+
+    def test_unit(self):
+        with open(f"{ROOT}/tests/unit.uc", encoding="utf-8") as file:
+            write_file("/tmp/unit.uc", file.read())
+        self.assertIn("All unit checks passed", ssh("ucode /tmp/unit.uc"))
+
+    def test_card(self):
+        card = self.add("exampleguest", note="Example")
+        self.assertEqual(card["ssid"], "Example Guest")
+        self.assertEqual(card["cert_name"], "radius.example.org")
+        self.assertEqual(card["cert_fingerprint"], self.certs.fingerprint("server"))
+        self.assertEqual(ubus("get_card", name="exampleguest"), {"card": card})
+        self.assertAccepted(login(self.certs, card["name"], card["password"]), timeout=8 * 3600)
+        listed = ubus("list_guests")["guests"]
+        self.assertEqual(listed, [{"name": "exampleguest", "note": "Example", "expires": card["expires"]}])
+
+    def test_9_bad_names(self):
+        self.add("exampleguest")
+        before = snapshot()
+        for name in ["DEFAULT", "$INCLUDE x", "a\"b", "a'b", "a\nb", "abc\nDEFAULT", "abc\n", "<b>x</b>", "", "x" * 33, "ä"]:
+            with self.subTest(name=name):
+                self.assertError(ubus("add_guest", name=name, expires=self.in_days(1)), "invalid_name")
+                self.assertError(ubus("extend_guest", name=name, expires=self.in_days(1)), "invalid_name")
+                self.assertError(ubus("remove_guest", name=name), "invalid_name")
+                self.assertError(ubus("get_card", name=name), "invalid_name")
+        self.assertError(ubus("add_guest", expires=self.in_days(1)), "invalid_name")
+        self.assertError(ubus("add_guest", name="exampleguest", expires=self.in_days(1)), "exists")
+        self.assertError(ubus("add_guest", name="late", expires=self.in_days(92)), "invalid_expires")
+        self.assertError(ubus("add_guest", name="past", expires=self.in_days(-1)), "invalid_expires")
+        self.assertError(ubus("add_guest", name="none"), "invalid_expires")
+        self.assertError(ubus("add_guest", name="note", expires=self.in_days(1), note="a\nb"), "invalid_note")
+        self.assertError(ubus("extend_guest", name="nobody", expires=self.in_days(1)), "not_found")
+        self.assertError(ubus("remove_guest", name="nobody"), "not_found")
+        self.assertError(ubus("get_card", name="nobody"), "not_found")
+        self.assertEqual(snapshot(), before)
+
+    def test_extend(self):
+        card = self.add("exampleguest", days=1, note="Example")
+        end = int(time.time()) + 1800
+        self.assertEqual(ubus("extend_guest", name="exampleguest", expires=end), {"ok": True})
+        self.assertEqual(ubus("get_card", name="exampleguest")["card"], {**card, "expires": end})
+        self.assertAccepted(login(self.certs, card["name"], card["password"]), timeout=1800)
+
+    def test_12_changes_at_the_same_time(self):
+        names = [f"guest{number}" for number in range(4)]
+        with ThreadPoolExecutor() as pool:
+            task = pool.submit(ssh, "for i in 1 2 3; do /usr/libexec/peaphole maintain; done")
+            cards = list(pool.map(self.add, names))
+            task.result()
+        self.assertEqual(guest_names(), names)
+        for card in cards:
+            self.assertAccepted(login(self.certs, card["name"], card["password"]))
+
+    def test_13_no_secrets_in_logs(self):
+        card = self.add("exampleguest")
+        ssh("(while [ ! -e /tmp/stop ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '; done) > /tmp/ps.log 2>&1 &")
+        login(self.certs, card["name"], card["password"])
+        login(self.certs, card["name"], "wrong-password-0123")
+        ubus("extend_guest", name="exampleguest", expires=self.in_days(3))
+        self.settings(key="/etc/peaphole/renewed.key")
+        self.settings(session_hours=4)
+        ssh("touch /tmp/stop; sleep 1; rm /tmp/stop")
+        found = ssh(f"logread > /tmp/logread; grep -rlsF -e {card['password']} -e wrong-password-0123 "
+                    f"/tmp/logread /tmp/ps.log /var/log /var/run/peaphole/state.json", check=False)
+        self.assertEqual(found.split(), [])
+        self.assertNotIn(SECRET, ssh("logread"))
+        self.assertIn("Login OK", ssh("logread"))
+
+    def test_secrets_and_modes(self):
+        self.add("exampleguest")
+        for method in ["get_settings", "list_guests", "get_status"]:
+            text = json.dumps(ubus(method))
+            self.assertNotIn(SECRET, text)
+            self.assertNotIn("password", text)
+        modes = ssh(f"cd /var/run/peaphole; ls -ldL . active uci {FILES} state.json").splitlines()
+        for line in modes:
+            self.assertRegex(line, r"^(drwx------|-rw-------)", line)
+
+
+class Failures(Backend):
+    """Changes that fail leave everything as it was"""
+
+    def test_11_broken_settings(self):
+        card = self.add("exampleguest")
+        before = snapshot()
+        for changes, code, field in [
+            ({"cert": "/etc/peaphole/missing.pem"}, "cert_invalid", "cert"),
+            ({"cert": "/etc/peaphole/server.key"}, "cert_invalid", "cert"),
+            ({"key": "/etc/peaphole/renewed.key"}, "check_failed", None),
+            ({"ca": "/etc/peaphole/other-ca.pem"}, "cert_invalid", "ca"),
+            ({"ssid": ""}, "invalid_settings", "ssid"),
+            ({"aps": [{"address": HERE, "secret": "short"}]}, "invalid_settings", "aps"),
+        ]:
+            with self.subTest(changes=changes):
+                result = self.settings(**changes)
+                self.assertError(result, code)
+                self.assertEqual(result.get("field"), field)
+                self.assertTrue(result["message"])
+                self.assertEqual(snapshot(), before)
+        # Passes FreeRADIUS's own check, and fails only at the start
+        for changes in [{"listen_addr": "192.0.2.99"}, {"listen_port": 1812}, {"listen_addr": "192.0.2.99", "listen_port": 1900}]:
+            with self.subTest(changes=changes):
+                self.assertError(self.settings(**changes), "start_failed")
+                self.assertEqual(ssh(f"sha256sum {FILES}"), before[:before.index('\t\t\t\t"pid"')])
+                self.assertTrue(ubus("get_status")["running"])
+                self.assertTrue(ubus("get_status")["check"])
+        self.assertAccepted(login(self.certs, card["name"], card["password"]))
+
+    def test_failed_save(self):
+        card = self.add("exampleguest")
+        before = ssh(f"sha256sum {FILES}")
+        # UCI cannot create its temporary file while the directory is a read-only mount
+        ssh("mount --bind /etc/config /etc/config && mount -o remount,ro,bind /etc/config")
+        try:
+            result = ubus("remove_guest", name="exampleguest")
+        finally:
+            ssh("umount /etc/config")
+        self.assertError(result, "save_failed")
+        self.assertEqual(ssh(f"sha256sum {FILES}"), before)
+        self.assertAccepted(login(self.certs, card["name"], card["password"]))
+
+
+class Service(Backend):
+    """Settings, and the server as a service"""
+
+    def test_access_points(self):
+        ap = ubus("get_settings")["settings"]["aps"][0]
+        self.assertEqual({**ap, "id": ""}, {"id": "", "address": HERE, "has_secret": True})
+        # The stored secret stays if none is given
+        self.assertEqual(self.settings(aps=[{"id": ap["id"], "address": HERE}, {"address": "192.0.2.0/24", "secret": SECRET}]),
+                         {"ok": True})
+        card = self.add("exampleguest")
+        self.assertAccepted(login(self.certs, card["name"], card["password"]))
+        self.assertEqual(len(ubus("get_settings")["settings"]["aps"]), 2)
+        self.assertError(self.settings(aps=[{"id": "unknown", "address": HERE}]), "invalid_settings")
+        self.assertEqual(self.settings(aps=[{"id": ap["id"], "address": HERE}]), {"ok": True})
+        self.assertEqual(len(ubus("get_settings")["settings"]["aps"]), 1)
+
+    def test_switch_off(self):
+        card = self.add("exampleguest")
+        self.assertEqual(self.settings(enabled=False), {"ok": True})
+        self.assertFalse(ubus("get_status")["running"])
+        self.assertNotIn(":1822 ", ssh("netstat -lnu"))
+        self.assertError(ubus("add_guest", name="another", expires=self.in_days(1)), "disabled")
+        self.assertEqual(ubus("get_card", name="exampleguest")["card"]["password"], card["password"])
+        self.assertEqual(ubus("remove_guest", name="exampleguest"), {"ok": True})
+        self.assertEqual(guest_names(), [])
+        self.assertEqual(self.settings(), {"ok": True})
+        self.assertRejected(login(self.certs, card["name"], card["password"]))
+
+    def test_daily_task(self):
+        now = int(time.time())
+        entries = "".join(f"config guest\n\toption name '{name}'\n\toption password 'acid-acorn-acre'\n\toption expires '{end}'\n\n"
+                          for name, end in [("old", now - 31 * 86400), ("recent", now - 29 * 86400), ("valid", now + 86400)])
+        write_file("/etc/config/peaphole_guests", entries)
+        before = ssh("ubus call service list '{\"name\":\"peaphole\"}' | grep pid")
+        ssh("/usr/libexec/peaphole maintain")
+        self.assertEqual(guest_names(), ["recent", "valid"])
+        self.assertAccepted(login(self.certs, "valid", "acid-acorn-acre"))
+        # Nothing has changed: no restart
+        between = ssh("ubus call service list '{\"name\":\"peaphole\"}' | grep pid")
+        self.assertNotEqual(before, between)
+        ssh("/usr/libexec/peaphole maintain")
+        self.assertEqual(ssh("ubus call service list '{\"name\":\"peaphole\"}' | grep pid"), between)
+        # A renewed certificate is taken over
+        ssh("cd /etc/peaphole; cp renewed.pem server.pem; cp renewed.key server.key; /usr/libexec/peaphole maintain")
+        self.assertEqual(ubus("get_status")["cert"]["fingerprint"], self.certs.fingerprint("renewed"))
+        self.certs.install()
+
+    def test_change_by_hand(self):
+        ssh("uci set peaphole.main.session_hours=2; uci commit peaphole; /etc/init.d/peaphole reload")
+        card = self.add("exampleguest")
+        self.assertAccepted(login(self.certs, card["name"], card["password"]), timeout=7200)
+        ssh("uci set peaphole.main.session_hours=abc; uci commit peaphole; ! /etc/init.d/peaphole reload")
+        status = ubus("get_status")
+        self.assertTrue(status["running"])
+        self.assertFalse(status["check"])
+        self.assertIn("session", status["message"])
+        ssh("uci set peaphole.main.session_hours=8; uci commit peaphole; /etc/init.d/peaphole reload")
+        self.assertTrue(ubus("get_status")["check"])
+
+    def test_restart_after_crash(self):
+        ssh("kill -9 $(ubus call service list '{\"name\":\"peaphole\"}' | jsonfilter -e '@.peaphole.instances.guests.pid')")
+        time.sleep(7)
+        self.assertTrue(ubus("get_status")["running"])
+
+
+if __name__ == "__main__":
+    unittest.main()
