@@ -39,6 +39,18 @@ apk update
 apk add --allow-untrusted /tmp/luci-app-peaphole-*.apk
 ```
 
+If you build OpenWrt or packages yourself, you can add this repository as a feed instead. Add the line
+to `feeds.conf`, and then run the commands:
+
+```
+src-git peaphole https://github.com/tinkivity/PEAPhole.git;main
+```
+
+```sh
+./scripts/feeds update -a
+./scripts/feeds install luci-app-peaphole
+```
+
 The app then appears in LuCI under **Services → PEAPhole**. Nothing listens until you switch the guest
 server on.
 

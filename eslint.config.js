@@ -4,7 +4,7 @@ const browser = [ 'window', 'document' ];
 export default [
 	{ ignores: [ 'node_modules/', 'build/' ] },
 	{
-		files: [ 'htdocs/**/*.js' ],
+		files: [ 'luci-app-peaphole/htdocs/**/*.js' ],
 		languageOptions: {
 			sourceType: 'commonjs',
 			parserOptions: { ecmaFeatures: { globalReturn: true } },

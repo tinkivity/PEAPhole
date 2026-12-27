@@ -25,7 +25,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
-      - run: shellcheck -e SC2016 tests/*.sh root/etc/uci-defaults/80_peaphole root/etc/hotplug.d/ntp/80-peaphole
+      - run: shellcheck -e SC2016 tests/*.sh luci-app-peaphole/root/etc/uci-defaults/80_peaphole luci-app-peaphole/root/etc/hotplug.d/ntp/80-peaphole
       - run: tests/check-translations.sh
 
   package:
@@ -41,8 +41,8 @@ jobs:
           mkdir -m 777 packages
           docker run --rm -v "$PWD:/src:ro" -v "$PWD/packages:/packages" "$SDK" sh -euxc '
             [ -d scripts ] || ./setup.sh
-            mkdir -p local/luci-app-peaphole
-            cp -R /src/Makefile /src/LICENSE /src/htdocs /src/po /src/root local/luci-app-peaphole
+            mkdir -p local
+            cp -R /src/luci-app-peaphole local
             cp feeds.conf.default feeds.conf
             echo "src-link local $PWD/local" >> feeds.conf
             ./scripts/feeds update base packages luci local

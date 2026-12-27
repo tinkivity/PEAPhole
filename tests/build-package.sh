@@ -14,11 +14,11 @@ FILES=$WORK/files
 LISTS=$FILES/lib/apk/packages
 
 # section NAME: the text of "define Package/luci-app-peaphole/NAME" in the Makefile
-section() { sed -n "/^define Package\/$NAME\/$1\$/,/^endef/p" Makefile | sed '1d;$d;/^#!/d;s/\$\$/$/g'; }
+section() { sed -n "/^define Package\/$NAME\/$1\$/,/^endef/p" "$NAME/Makefile" | sed '1d;$d;/^#!/d;s/\$\$/$/g'; }
 
 mkdir -p "$FILES/www" "$LISTS"
-cp -R root/. "$FILES"
-cp -R htdocs/. "$FILES/www"
+cp -R "$NAME/root/." "$FILES"
+cp -R "$NAME/htdocs/." "$FILES/www"
 section conffiles > "$LISTS/$NAME.conffiles"
 while read -r file; do
 	[ ! -f "$FILES$file" ] || echo "$file $(sha256sum "$FILES$file" | cut -d' ' -f1)"
@@ -44,7 +44,7 @@ printf '#!/bin/sh\nexport PKG_UPGRADE=1\n%s\n' "$postinst" > "$WORK/post-upgrade
 printf '#!/bin/sh\n%s\ndefault_prerm\n%s\n' "$common" "$(section prerm)" > "$WORK/pre-deinstall"
 printf '#!/bin/sh\n%s\n' "$(section postrm)" > "$WORK/post-deinstall"
 
-depends=$(sed -n '/^LUCI_DEPENDS/,/[^\\]$/p' Makefile | grep -o '+[a-z0-9-]*' | tr -d + | tr '\n' ' ')
+depends=$(sed -n '/^LUCI_DEPENDS/,/[^\\]$/p' "$NAME/Makefile" | grep -o '+[a-z0-9-]*' | tr -d + | tr '\n' ' ')
 tar -C "$WORK" -cf - . | docker run --rm -i alpine:3.23 sh -c "
 	mkdir /work && cd /work && tar -xf - && chown -R root:root . && chmod -R u=rwX,go=rX files &&
 	apk mkpkg --info 'name:$NAME' --info 'version:$VERSION' --info 'arch:noarch' --info 'license:Apache-2.0' \

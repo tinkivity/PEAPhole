@@ -3,7 +3,7 @@
 #   tests/deploy.sh SSH_COMMAND...    for example: tests/deploy.sh tests/vm.sh ssh
 set -eu
 cd "$(dirname "$0")/.."
-tar --owner=0 --group=0 --mode=u=rwX,go=rX -cf - root htdocs | "$@" '
+tar --owner=0 --group=0 --mode=u=rwX,go=rX -C luci-app-peaphole -cf - root htdocs | "$@" '
 	set -e
 	rm -rf /tmp/deploy
 	mkdir /tmp/deploy

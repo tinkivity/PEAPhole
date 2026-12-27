@@ -6,7 +6,7 @@ PKG_NAME:=luci-app-peaphole
 PKG_VERSION:=0.1.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0 CC-BY-4.0
-PKG_LICENSE_FILES:=LICENSE root/usr/share/peaphole/words.LICENSE
+PKG_LICENSE_FILES:=root/usr/share/peaphole/words.LICENSE
 
 LUCI_TITLE:=Temporary guest accounts for Wi-Fi with 802.1X
 LUCI_URL:=https://github.com/tinkivity/PEAPhole

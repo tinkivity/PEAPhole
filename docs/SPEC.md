@@ -76,6 +76,9 @@ Guest device -> access point -> RADIUS -> guest server (own process and port, PE
 LuCI page -> rpcd/ubus -> peaphole backend (ucode) -> UCI configuration
 ```
 
+The app is in the folder `luci-app-peaphole/`, as OpenWrt looks for the packages of a feed only in
+subfolders **(verified)**. Tests, documentation and the workflow are outside of it. Paths in the app:
+
 | Path | Purpose |
 |---|---|
 | `htdocs/luci-static/resources/view/peaphole/guests.js` | Guest list, add, extend, remove, card, status |
@@ -91,7 +94,6 @@ LuCI page -> rpcd/ubus -> peaphole backend (ucode) -> UCI configuration
 | `root/usr/share/rpcd/acl.d/luci-app-peaphole.json` | Access rights |
 | `root/usr/share/rpcd/ucode/peaphole.uc` | ubus object `luci.peaphole`, a thin layer |
 | `root/usr/share/ucode/peaphole/*.uc` | The backend itself, shared by ubus and the command line |
-| `tests/` | Tests, see section 11 |
 
 Principles:
 
@@ -360,4 +362,5 @@ Ideas for later: end a running session immediately with a standard RADIUS Discon
    list.
 5. **OpenWrt 24.10 only if the same code works.** Tests run on 25.12.
 6. **"Services" → "PEAPhole"** with the subpages "Guests" and "Settings".
-7. **The repository is named PEAPhole,** as it existed already. The package is `luci-app-peaphole`.
+7. **The repository is named PEAPhole,** as it existed already. The package is `luci-app-peaphole`,
+   in the folder of the same name.

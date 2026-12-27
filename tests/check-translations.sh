@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks that po/templates/peaphole.pot has all texts of the interface. With --update, writes it.
+# Checks that the template for translations has all texts of the interface. With --update, writes it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 COMMIT=eb5f9cd59706ec37c3b49a28b1bd38b8058363d4
 SHA256=a1823d1fdd942f31a105e1e53b401e146bc10527f231e016930b1a5123ef21d3
 SCANNER=${XDG_CACHE_HOME:-$HOME/.cache}/peaphole-tests/i18n-scan-$COMMIT.pl
-POT=po/templates/peaphole.pot
+APP=luci-app-peaphole
+POT=$APP/po/templates/peaphole.pot
 
 if [ ! -f "$SCANNER" ]; then
 	mkdir -p "$(dirname "$SCANNER")"
@@ -17,7 +18,7 @@ if [ ! -f "$SCANNER" ]; then
 fi
 
 mkdir -p build
-warnings=$(perl "$SCANNER" htdocs root 2>&1 >build/peaphole.pot)
+warnings=$(cd "$APP" && perl "$SCANNER" htdocs root 2>&1 >../build/peaphole.pot)
 if [ -n "$warnings" ]; then
 	echo "$warnings" >&2
 	exit 1
