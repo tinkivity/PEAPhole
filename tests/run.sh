@@ -5,7 +5,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
-GROUPS_ALL=(guest_server.GuestServer backend.Guests backend.Failures backend.Service)
+GROUPS_ALL=(guest_server.GuestServer backend.Guests backend.Failures backend.Service roles.Roles ui)
 WANTED=("$@")
 [ $# -gt 0 ] || WANTED=("${GROUPS_ALL[@]}")
 LOGS=build/test-logs
@@ -17,11 +17,15 @@ run_group() { # GROUP PORT
 	{
 		tests/vm.sh stop
 		tests/vm.sh start && tests/deploy.sh tests/vm.sh ssh && sleep 1 &&
-			PYTHONPATH=tests python3 -m unittest --durations 5 "test_$1"
+			if [ "$1" = ui ]; then
+				PYTHONPATH=tests python3 tests/prepare_ui.py && npm run -s test:ui
+			else
+				PYTHONPATH=tests python3 -m unittest --durations 5 "test_$1"
+			fi
 	} > "$LOGS/$1.log" 2>&1 && status=0
 	tests/vm.sh stop >> "$LOGS/$1.log" 2>&1
 	if [ $status = 0 ]; then
-		echo "passed: $1 ($((SECONDS - start)) s, $(sed -n 's/^Ran \([0-9]* tests\?\).*/\1/p' "$LOGS/$1.log"))"
+		echo "passed: $1 ($((SECONDS - start)) s, $(sed -nE 's/^Ran ([0-9]+ tests?).*/\1/p; s/^ *([0-9]+) passed.*/\1 tests/p' "$LOGS/$1.log"))"
 	else
 		echo "FAILED: $1 ($((SECONDS - start)) s), see $LOGS/$1.log"
 	fi
