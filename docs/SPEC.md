@@ -81,11 +81,11 @@ LuCI page -> rpcd/ubus -> peaphole backend (ucode) -> UCI configuration
 | `htdocs/luci-static/resources/view/peaphole/guests.js` | Guest list, add, extend, remove, card, status |
 | `htdocs/luci-static/resources/view/peaphole/settings.js` | Settings |
 | `root/etc/config/peaphole` | Settings, mode 0600 |
-| `root/etc/init.d/peaphole` | procd service |
+| `root/etc/init.d/peaphole` | Service. Only calls the command line |
 | `root/etc/uci-defaults/80_peaphole` | Creates `/etc/config/peaphole_guests` (0600) and the daily cron line |
 | `root/etc/hotplug.d/ntp/80-peaphole` | Notes when the clock is synchronized |
 | `root/lib/upgrade/keep.d/luci-app-peaphole` | Keeps `/etc/peaphole/`, a place for the certificates, on a firmware upgrade |
-| `root/usr/libexec/peaphole` | Command line: `apply`, `prepare`, `maintain`, `uninstall` |
+| `root/usr/libexec/peaphole` | Command line: `apply`, `stop`, `maintain` |
 | `root/usr/share/luci/menu.d/luci-app-peaphole.json` | Menu |
 | `root/usr/share/peaphole/` | FreeRADIUS templates and word list |
 | `root/usr/share/rpcd/acl.d/luci-app-peaphole.json` | Access rights |
@@ -208,17 +208,26 @@ Every change follows the same steps, under a lock:
 1. Validate the input and apply it to a copy in memory.
 2. Write the new files to a new directory and check them with `radiusd -C`.
 3. Switch the `active` symbolic link to the new directory, which is a single rename, and restart.
+   If nothing has changed, the server keeps running.
 4. Wait until the new process listens. If it does not, switch back, restart and report an error.
 5. Commit UCI. If that fails, switch back as well.
 
 UCI is written last. So whenever something fails, UCI still describes the server that is running.
+
+The backend registers the server with procd itself, through ubus. If it called the init script
+instead, the lock of the backend and the lock that procd's scripts use could wait for each other, and
+`rpcd` would hang.
+
+Steps 2 to 4 run inside `rpcd`, which answers no other call during that time. This takes about one
+second on an emulated router.
 
 **Escaping.** Two layers protect the generated files. Every value must match a strict pattern, also
 if it was written to UCI over SSH, and is then written in quotes with escaping. Patterns must be
 compared with the whole string: in ucode, `^` and `$` also match at line breaks, so
 `/^[a-z]+$/` accepts `"abc\nDEFAULT"` **(verified)**. The secret of an access point may contain
 printable ASCII except space, quotes, backslash, backtick and `$`, as `radiusd` expands `${...}` even
-in quotes.
+in quotes. Patterns have no counted repetitions such as `{1,200}`: musl expands them, which took 0.3
+seconds for one path **(verified)**. The length is checked separately.
 
 An invalid guest that was entered over SSH is left out and logged, so that one bad entry does not lock
 out everybody. Invalid settings are an error.

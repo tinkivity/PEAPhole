@@ -1,0 +1,12 @@
+#!/bin/sh
+
+[ -e /etc/config/peaphole_guests ] || ( umask 077; : > /etc/config/peaphole_guests )
+chmod 600 /etc/config/peaphole /etc/config/peaphole_guests
+
+# Once a day: delete guests that expired long ago
+grep -qs '/usr/libexec/peaphole maintain' /etc/crontabs/root || {
+	echo '17 4 * * * /usr/libexec/peaphole maintain' >> /etc/crontabs/root
+	[ -n "$IPKG_INSTROOT" ] || /etc/init.d/cron restart
+}
+
+exit 0

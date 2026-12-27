@@ -1,0 +1,14 @@
+# Notes that the system clock is synchronized. The end dates of guests depend on it.
+# Read by the backend, /usr/share/ucode/peaphole/server.uc
+
+case "$ACTION" in
+	stratum|periodic)
+		if [ "${stratum:-16}" -lt 16 ]; then
+			mkdir -p -m 700 /var/run/peaphole
+			touch /var/run/peaphole/clock
+		fi
+		;;
+	unsync)
+		rm -f /var/run/peaphole/clock
+		;;
+esac

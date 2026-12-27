@@ -1,0 +1,38 @@
+#!/bin/sh /etc/rc.common
+# The guest server of PEAPhole. The backend registers it with procd, checks that it really
+# listens and goes back to the previous configuration if not.
+
+START=60
+EXTRA_COMMANDS="running status"
+EXTRA_HELP="	running	Check if the guest server is running
+	status	Show whether the guest server is running"
+
+start() {
+	/usr/libexec/peaphole apply
+}
+
+reload() {
+	/usr/libexec/peaphole apply
+}
+
+restart() {
+	/usr/libexec/peaphole stop
+	/usr/libexec/peaphole apply
+}
+
+stop() {
+	/usr/libexec/peaphole stop
+}
+
+running() {
+	ubus call service list '{"name":"peaphole"}' | grep -q '"running": true'
+}
+
+status() {
+	if running; then
+		echo running
+	else
+		echo inactive
+		return 3
+	fi
+}

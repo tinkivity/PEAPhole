@@ -1,0 +1,149 @@
+// Input rules. Everything here also applies to values that were written to UCI by hand.
+
+'use strict';
+
+// In ucode, ^ and $ also match at line breaks, so a match must cover the whole string. The length is
+// not part of the pattern: {1,200} takes musl hundreds of milliseconds on a slow router
+function matches(value, pattern, min, max) {
+	return type(value) == 'string' && length(value) >= min && length(value) <= max &&
+		match(value, pattern)?.[0] === value;
+}
+
+// A whole number from text, or null
+export function to_number(text) {
+	return matches(text, /^[0-9]+$/, 1, 10) ? int(text) : null;
+};
+
+function in_range(value, min, max) {
+	return type(value) == 'int' && value >= min && value <= max;
+}
+
+function has_control_characters(value) {
+	for (let i = 0; i < length(value); i++) {
+		const c = ord(value, i);
+
+		if (c < 32 || c == 127)
+			return true;
+	}
+
+	return false;
+}
+
+export function is_name(value) {
+	return matches(value, /^[a-z0-9._-]+$/, 1, 32);
+};
+
+export function is_note(value) {
+	return type(value) == 'string' && length(value) <= 800 && !has_control_characters(value);
+};
+
+export function is_password(value) {
+	return matches(value, /^[A-Za-z0-9._-]+$/, 8, 64);
+};
+
+export function is_address(value) {
+	return matches(value, /^[0-9A-Fa-f.:]+$/, 2, 45) && iptoarr(value) != null;
+};
+
+export function is_subnet(value) {
+	if (type(value) != 'string')
+		return false;
+
+	const parts = split(value, '/');
+
+	if (length(parts) > 2 || !is_address(parts[0]))
+		return false;
+
+	return length(parts) == 1 ||
+		(matches(parts[1], /^[0-9]+$/, 1, 3) &&
+		 in_range(int(parts[1]), 1, length(iptoarr(parts[0])) * 8));
+};
+
+// Printable ASCII without space, quotes, backslash, backtick and the dollar sign
+export function is_secret(value) {
+	if (type(value) != 'string' || length(value) < 16 || length(value) > 64)
+		return false;
+
+	for (let i = 0; i < length(value); i++) {
+		const c = ord(value, i);
+
+		if (c < 33 || c > 126 || index('"\'\\`$', chr(c)) >= 0)
+			return false;
+	}
+
+	return true;
+};
+
+export function is_path(value) {
+	return matches(value, /^\/[A-Za-z0-9._\/-]+$/, 2, 200);
+};
+
+export function is_id(value) {
+	return matches(value, /^[A-Za-z0-9_]+$/, 1, 64);
+};
+
+export function is_expires(value, now, max_days) {
+	// One more day, so that a chosen date can include its whole last day in every time zone
+	return type(value) == 'int' && value > now && value <= now + (max_days + 1) * 86400;
+};
+
+// Returns undefined, or the first problem as { field, message }
+export function check_settings(settings) {
+	const problem = (field, message) => ({ field, message });
+	const optional = (value, check) => value === '' || check(value);
+
+	if (type(settings.enabled) != 'bool')
+		return problem('enabled', 'Must be true or false');
+
+	if (type(settings.ssid) != 'string' || length(settings.ssid) > 32 || has_control_characters(settings.ssid))
+		return problem('ssid', 'The network name must have at most 32 bytes');
+
+	if (!optional(settings.listen_addr, is_address))
+		return problem('listen_addr', 'The listen address must be an IPv4 or IPv6 address');
+
+	if (!in_range(settings.listen_port, 1, 65535))
+		return problem('listen_port', 'The port must be between 1 and 65535');
+
+	for (let field in [ 'cert', 'key', 'ca' ])
+		if (!optional(settings[field], is_path))
+			return problem(field, 'Must be an absolute path of letters, digits, dot, hyphen and underscore');
+
+	if (!in_range(settings.max_days, 1, 365))
+		return problem('max_days', 'The maximum validity must be between 1 and 365 days');
+
+	if (!in_range(settings.default_days, 1, settings.max_days))
+		return problem('default_days', 'The default validity must be between 1 day and the maximum validity');
+
+	if (!in_range(settings.session_hours, 1, 24))
+		return problem('session_hours', 'The session length must be between 1 and 24 hours');
+
+	if (!in_range(settings.retention_days, 0, 365))
+		return problem('retention_days', 'Must be between 0 and 365 days');
+
+	if (type(settings.aps) != 'array')
+		return problem('aps', 'Must be a list');
+
+	const seen = {};
+
+	for (let ap in settings.aps) {
+		if (!is_subnet(ap?.address))
+			return problem('aps', 'The address of an access point must be an IP address or a subnet');
+
+		if (seen[ap.address])
+			return problem('aps', 'Two access points have the same address');
+
+		if (!is_secret(ap.secret))
+			return problem('aps', 'A shared secret needs 16 to 64 characters, without spaces, quotes, backslash, backtick and $');
+
+		seen[ap.address] = true;
+	}
+
+	if (settings.enabled) {
+		for (let field in [ 'ssid', 'listen_addr', 'cert', 'key', 'ca' ])
+			if (settings[field] === '')
+				return problem(field, 'Needed to switch on the guest server');
+
+		if (!length(settings.aps))
+			return problem('aps', 'At least one access point is needed to switch on the guest server');
+	}
+};

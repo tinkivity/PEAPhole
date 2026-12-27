@@ -1,0 +1,29 @@
+{
+	"luci-app-peaphole": {
+		"description": "PEAPhole: settings (administrator)",
+		"read": {
+			"ubus": {
+				"luci.peaphole": [ "get_settings" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.peaphole": [ "set_settings" ]
+			}
+		}
+	},
+
+	"luci-app-peaphole-guests": {
+		"description": "PEAPhole: guests (host)",
+		"read": {
+			"ubus": {
+				"luci.peaphole": [ "list_guests", "get_status" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.peaphole": [ "add_guest", "extend_guest", "remove_guest", "get_card" ]
+			}
+		}
+	}
+}

@@ -1,0 +1,23 @@
+#!/usr/bin/env ucode
+// Command line of PEAPhole, used by the service and the daily task:
+//   peaphole apply      starts the guest server with the configuration in UCI, or stops it
+//   peaphole stop       stops the guest server
+//   peaphole maintain   deletes old guests, then the same as apply
+
+'use strict';
+
+import * as api from 'peaphole.api';
+
+const command = { apply: api.apply, stop: api.stop, maintain: api.maintain }[ARGV[0]];
+
+if (!command) {
+	warn('usage: peaphole apply | stop | maintain\n');
+	exit(2);
+}
+
+const result = command();
+
+if (result.error) {
+	warn(`${result.message}\n`);
+	exit(1);
+}

@@ -1,0 +1,156 @@
+// Settings and guests in UCI
+
+'use strict';
+
+import { cursor } from 'uci';
+import { access, chmod, open } from 'fs';
+import { is_id, is_name, is_note, is_password, to_number } from 'peaphole.validate';
+
+const SETTINGS = 'peaphole';
+const GUESTS = 'peaphole_guests';
+const TEXTS = [ 'ssid', 'listen_addr', 'cert', 'key', 'ca' ];
+const NUMBERS = {
+	listen_port: 1822,
+	default_days: 7,
+	max_days: 90,
+	session_hours: 8,
+	retention_days: 30
+};
+
+// A directory of its own for unsaved changes. UCI's default is shared with the command line, and
+// changes that somebody has not committed yet must not take effect here
+function open_uci() {
+	// UCI can only write to a file that exists
+	if (!access(`/etc/config/${GUESTS}`))
+		open(`/etc/config/${GUESTS}`, 'w', 0600)?.close();
+
+	return cursor('/etc/config', '/var/run/peaphole/uci');
+}
+
+function commit(uci, config) {
+	return chmod(`/etc/config/${config}`, 0600) && uci.commit(config) == true;
+}
+
+export function load_settings() {
+	const uci = open_uci();
+	const main = uci.get_all(SETTINGS, 'main') ?? {};
+	const settings = { enabled: main.enabled === '1', aps: [] };
+
+	for (let name in TEXTS)
+		settings[name] = main[name] ?? '';
+
+	// Text that is not a number stays as it is, and is refused later
+	for (let name, preset in NUMBERS)
+		settings[name] = to_number(main[name] ?? `${preset}`) ?? main[name];
+
+	uci.foreach(SETTINGS, 'ap', section => {
+		push(settings.aps, {
+			id: section['.name'],
+			address: section.address ?? '',
+			secret: section.secret ?? ''
+		});
+	});
+
+	return settings;
+};
+
+export function save_settings(settings) {
+	const uci = open_uci();
+	const keep = {};
+
+	uci.load(SETTINGS);
+	uci.set(SETTINGS, 'main', 'peaphole');
+	uci.set(SETTINGS, 'main', 'enabled', settings.enabled ? '1' : '0');
+
+	for (let name in [ ...TEXTS, ...keys(NUMBERS) ])
+		uci.set(SETTINGS, 'main', name, `${settings[name]}`);
+
+	for (let ap in settings.aps) {
+		if (!is_id(ap.id))
+			return false;
+
+		uci.set(SETTINGS, ap.id, 'ap');
+		uci.set(SETTINGS, ap.id, 'address', ap.address);
+		uci.set(SETTINGS, ap.id, 'secret', ap.secret);
+		keep[ap.id] = true;
+	}
+
+	const old = [];
+
+	uci.foreach(SETTINGS, 'ap', section => { push(old, section['.name']); });
+
+	for (let id in old)
+		if (!keep[id])
+			uci.delete(SETTINGS, id);
+
+	return commit(uci, SETTINGS);
+};
+
+// Returns the valid guests, and how many entries were left out because they are not valid
+export function load_guests() {
+	const guests = [];
+	const seen = {};
+	let invalid = 0;
+
+	open_uci().foreach(GUESTS, 'guest', section => {
+		const expires = to_number(section.expires);
+		const note = section.note ?? '';
+
+		if (!is_name(section.name) || !is_password(section.password) || !expires || seen[section.name]) {
+			invalid++;
+			return;
+		}
+
+		seen[section.name] = true;
+		push(guests, {
+			name: section.name,
+			password: section.password,
+			expires,
+			note: is_note(note) ? note : ''
+		});
+	});
+
+	return { guests, invalid };
+};
+
+function find_section(uci, name) {
+	let id;
+
+	uci.foreach(GUESTS, 'guest', section => {
+		if (section.name === name)
+			id ??= section['.name'];
+	});
+
+	return id;
+}
+
+// Adds a guest, or changes the one with the same name
+export function save_guest(guest) {
+	const uci = open_uci();
+	const id = find_section(uci, guest.name) ?? uci.add(GUESTS, 'guest');
+
+	if (!id)
+		return false;
+
+	uci.set(GUESTS, id, 'name', guest.name);
+	uci.set(GUESTS, id, 'password', guest.password);
+	uci.set(GUESTS, id, 'expires', `${guest.expires}`);
+
+	if (guest.note !== '')
+		uci.set(GUESTS, id, 'note', guest.note);
+
+	return commit(uci, GUESTS);
+};
+
+export function delete_guests(names) {
+	const uci = open_uci();
+
+	for (let name in names) {
+		const id = find_section(uci, name);
+
+		if (id)
+			uci.delete(GUESTS, id);
+	}
+
+	return commit(uci, GUESTS);
+};
