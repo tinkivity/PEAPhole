@@ -26,6 +26,8 @@ PEAPhole does not configure access points, VLANs or the firewall, and has no cap
 - OpenWrt 25.12. Other versions are not tested.
 - About 10 MB of storage for FreeRADIUS and OpenSSL, if they are not installed yet, and 8 MB of memory.
 - An access point with WPA Enterprise (WPA2 or WPA3).
+- Guest devices that support PEAP with MSCHAPv2. Tested with an iPhone. Android phones are not tested
+  yet, so reports are welcome.
 - A server certificate, see below.
 
 ## Installation
