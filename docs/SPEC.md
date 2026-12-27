@@ -1,0 +1,345 @@
+# PEAPhole (luci-app-peaphole): specification
+
+"See who's at the door before you let them in."
+
+The name combines the peephole in a front door with PEAP, the login method the guests use.
+
+Statements marked **(verified)** were checked on OpenWrt 25.12.7 with FreeRADIUS 3.2.10, or in the
+source code of that version.
+
+## 1. Purpose
+
+A household or small office uses 802.1X for its guest Wi-Fi, so that every guest has a personal user
+name and password. FreeRADIUS on the OpenWrt router checks the logins. Without PEAPhole, the
+administrator edits FreeRADIUS files over SSH for every guest. PEAPhole replaces that with a page in
+LuCI: add a guest, choose how long the access is valid, hand over a card.
+
+## 2. Users
+
+| Role | Needs |
+|---|---|
+| Administrator | One-time setup, all settings, all guests |
+| Host | Add, extend and remove guests, show the card. No access to other router settings. Often uses a phone |
+| Guest | Never sees PEAPhole. Receives a card, types a user name and password, accepts the certificate, is online. Installs nothing |
+
+## 3. Scope
+
+In scope:
+
+- Guest accounts with a user name, a generated password and an end date
+- A card for the guest, to show on screen or print
+- A FreeRADIUS guest server that accepts only PEAP with MSCHAPv2
+- A settings page and a status display
+- A restricted LuCI login for the Host role
+
+Out of scope:
+
+- Certificates for the owner's own devices (EAP-TLS), and any handling of a CA key
+- Configuring access points, VLANs or firewall rules
+- Vendor-specific features of any access point brand. PEAPhole works with every access point that
+  supports standard WPA Enterprise with an external RADIUS server
+- RADIUS accounting
+- Captive portals, vouchers, payment, bandwidth limits
+- Cloud services, telemetry or any outgoing connection
+
+## 4. Platform
+
+| Item | Value |
+|---|---|
+| OpenWrt | 25.12 (apk). 24.10: see decision 5 |
+| FreeRADIUS | `freeradius3` 3.2.x from the OpenWrt package feed |
+| FreeRADIUS modules | `freeradius3-mod-eap`, `-mod-eap-peap`, `-mod-eap-mschapv2`, `-mod-mschap`, `-mod-files`, `-mod-expiration` |
+| Other packages | `openssl-util`, to read certificates and check them against the CA |
+| Frontend | LuCI client-side JavaScript views. No framework, no build step, no external resources |
+| Backend | ucode script for rpcd, called through ubus |
+| Architecture | Independent (`all`) |
+| License | Apache 2.0. The word list is CC BY 4.0, see decision 4 |
+
+`freeradius3-mod-eap-tls` is not needed. EAP-PEAP takes its TLS settings from a `tls-config` section
+that `libfreeradius-eap` reads itself **(verified: the server works with the module file removed)**.
+Leaving it out also makes EAP-TLS logins impossible, unless another package installs the module, and
+even then it is not configured.
+
+Prior art was read, but no code was reused:
+
+- `leatish/luci-app-freeradius3` (Apache 2.0) changes the main FreeRADIUS configuration and has no
+  account end dates.
+- `Lascaille/luci-app-radius4wifi` runs a separate instance, as PEAPhole does, for client
+  certificates. It has no license file, so its code must not be copied.
+
+## 5. Architecture
+
+```
+Guest device -> access point -> RADIUS -> guest server (own process and port, PEAP only)
+                                                 ^
+                                                 | generated files in /var/run/peaphole
+LuCI page -> rpcd/ubus -> peaphole backend (ucode) -> UCI configuration
+```
+
+| Path | Purpose |
+|---|---|
+| `htdocs/luci-static/resources/view/peaphole/guests.js` | Guest list, add, extend, remove, card, status |
+| `htdocs/luci-static/resources/view/peaphole/settings.js` | Settings |
+| `root/etc/config/peaphole` | Settings, mode 0600 |
+| `root/etc/init.d/peaphole` | procd service |
+| `root/etc/uci-defaults/80_peaphole` | Creates `/etc/config/peaphole_guests` (0600) and the daily cron line |
+| `root/etc/hotplug.d/ntp/80-peaphole` | Notes when the clock is synchronized |
+| `root/lib/upgrade/keep.d/luci-app-peaphole` | Keeps `/etc/peaphole/`, a place for the certificates, on a firmware upgrade |
+| `root/usr/libexec/peaphole` | Command line: `apply`, `prepare`, `maintain`, `uninstall` |
+| `root/usr/share/luci/menu.d/luci-app-peaphole.json` | Menu |
+| `root/usr/share/peaphole/` | FreeRADIUS templates and word list |
+| `root/usr/share/rpcd/acl.d/luci-app-peaphole.json` | Access rights |
+| `root/usr/share/rpcd/ucode/peaphole.uc` | ubus object `luci.peaphole`, a thin layer |
+| `root/usr/share/ucode/peaphole/*.uc` | The backend itself, shared by ubus and the command line |
+| `tests/` | Tests, see section 11 |
+
+Principles:
+
+- **One source of truth.** Settings and guests are stored in UCI. The FreeRADIUS files are generated
+  from it and never edited or parsed. An administrator can change the UCI files over SSH and run
+  `/etc/init.d/peaphole reload`.
+- **Do not touch foreign files.** PEAPhole never changes a FreeRADIUS configuration that it did not
+  create.
+- **Separate from other logins.** The guest server is its own process with its own port, `eap`
+  instances and accounts file. A guest account is never valid on another RADIUS server on the router.
+- **Off by default.** After installation nothing listens until the setup is complete and the server
+  is switched on.
+
+The generated files are in `/var/run/peaphole` (mode 0700), which is in memory. They are created
+again at every start. So they cause no flash wear, are not part of a backup and cannot be out of date
+after a reboot.
+
+## 6. Functions
+
+### 6.1 Guest list
+
+Columns: name, valid until, status (active, expires today, expired), actions (card, extend, remove).
+The note is shown below the name. Usable on a phone screen. Dates and "today" refer to the time zone
+of the device that shows the page. The router's own time zone is often not set, and an absolute point
+in time is stored, so both always mean the same moment.
+
+### 6.2 Add a guest
+
+- Input: name, validity as 1 day, 1 week, the configured default if it differs, or a chosen date, and
+  an optional note of up to 200 characters.
+- 1 day is 24 hours from now. A chosen date is valid until the end of that day.
+- User name: lowercase letters, digits, dot, hyphen and underscore, 1 to 32 characters, unique.
+- Password: five random words, see decision 4. The user cannot choose their own.
+- Not possible while the guest server is switched off, as the card would not work.
+- After saving, the card appears.
+
+### 6.3 Card
+
+Content: network name, user name, password, valid until, name of the server certificate, SHA-256
+fingerprint of the server certificate, and short instructions:
+
+- An iPhone shows the certificate as "Not Trusted" on the first login. This is expected. The guest
+  compares the certificate with the card before tapping "Trust".
+- Android 13 or later asks whether to trust the network. Older versions may need the CA certificate
+  installed first.
+
+The card has a print layout. It is created in the browser and never stored as a file.
+
+### 6.4 Extend and remove
+
+- Extend: choose a new end date. The password stays the same. An earlier date is allowed, a date in
+  the past is not.
+- Remove: asks for confirmation. New logins fail immediately.
+- The page states that a device that is already online can stay connected until its session ends.
+- Expired guests are deleted by a daily task after a configurable number of days.
+
+### 6.5 Status
+
+- Whether the guest server is running.
+- Whether the last configuration check succeeded. This is about the saved configuration. A change
+  that was refused is reported to the person who made it, and leaves the status as it was.
+- When the server certificate expires, with a warning 60 days before.
+- Whether the system clock is synchronized. OpenWrt's NTP client reports it through hotplug events
+  about every 11 minutes. Without such a report, for example with another NTP client, the page says
+  "not confirmed".
+
+### 6.6 Settings (administrator only)
+
+| Setting | UCI option | Default | Allowed |
+|---|---|---|---|
+| Guest server switched on | `enabled` | off | |
+| Network name (SSID), used only for the card | `ssid` | empty | 1 to 32 bytes |
+| Listen address | `listen_addr` | empty | IPv4 or IPv6 address |
+| Listen port | `listen_port` | 1822 | 1 to 65535 |
+| Access points: address and shared secret, one or more | sections `ap` | none | Address or subnet. Secret: 16 to 64 characters, see section 7 |
+| Server certificate, key and CA certificate | `cert`, `key`, `ca` | empty | Absolute paths on the router |
+| Default validity | `default_days` | 7 days | 1 to maximum validity |
+| Maximum validity | `max_days` | 90 days | 1 to 365 |
+| Session length | `session_hours` | 8 hours | 1 to 24 |
+| Delete expired guests after | `retention_days` | 30 days | 0 to 365 |
+
+Incomplete settings can be saved while the server is switched off. Switching it on needs all of them.
+On saving with the server switched on, PEAPhole checks that the certificate is valid now, belongs to
+the key and was issued by the CA.
+
+## 7. FreeRADIUS details
+
+- **Account.** User name, `Cleartext-Password`, `Expiration`, `Session-Timeout`. PEAP with MSCHAPv2
+  needs the clear text password or its NT hash.
+- **End date.** `Expiration` is written as a Unix timestamp. `fr_get_time()` accepts a plain number
+  first and does no time zone conversion **(verified)**. The `expiration` module rejects an account
+  from that second on, and shortens `Session-Timeout` to the remaining time.
+- **Session-Timeout.** It is set inside the tunnel. The inner server copies it to
+  `outer.session-state`, and the outer server from there into the Access-Accept **(verified)**.
+- **Two `eap` instances.** The outer one offers only PEAP, the inner one only MSCHAPv2. With a single
+  instance, a client could use MSCHAPv2 without the tunnel.
+- **No TLS session cache.** A resumed session would skip the inner login, so a removed guest could
+  still log in.
+- **Everything else is off.** No accounting, status server, proxying or control socket. Requests must
+  carry a `Message-Authenticator`.
+- **Restart, not HUP.** `radiusd` ignores a HUP within two seconds of the previous one
+  (`main_config_hup()`), so a removed guest could stay valid. PEAPhole restarts its own server, which
+  takes well under a second and affects no other login.
+- **The check mode is not enough.** `radiusd -C` does not notice an address that the router does not
+  have, or a port in use **(verified)**. After a restart, PEAPhole therefore waits until the new
+  process has opened the port.
+- **Respawn without a limit.** At boot, the listen address may appear after the guest server starts.
+  procd's default is to give up after five attempts.
+- **User.** The guest server runs as root, like OpenWrt's own `radiusd` service, because the private
+  key is usually readable only by root.
+
+Every change follows the same steps, under a lock:
+
+1. Validate the input and apply it to a copy in memory.
+2. Write the new files to a new directory and check them with `radiusd -C`.
+3. Switch the `active` symbolic link to the new directory, which is a single rename, and restart.
+4. Wait until the new process listens. If it does not, switch back, restart and report an error.
+5. Commit UCI. If that fails, switch back as well.
+
+UCI is written last. So whenever something fails, UCI still describes the server that is running.
+
+**Escaping.** Two layers protect the generated files. Every value must match a strict pattern, also
+if it was written to UCI over SSH, and is then written in quotes with escaping. Patterns must be
+compared with the whole string: in ucode, `^` and `$` also match at line breaks, so
+`/^[a-z]+$/` accepts `"abc\nDEFAULT"` **(verified)**. The secret of an access point may contain
+printable ASCII except space, quotes, backslash, backtick and `$`, as `radiusd` expands `${...}` even
+in quotes.
+
+An invalid guest that was entered over SSH is left out and logged, so that one bad entry does not lock
+out everybody. Invalid settings are an error.
+
+## 8. Backend interface
+
+ubus object `luci.peaphole`:
+
+| Method | Role | Parameters | Result |
+|---|---|---|---|
+| `list_guests` | Host | | `guests`: `name`, `note`, `expires`. No passwords |
+| `add_guest` | Host | `name`, `expires`, `note` | `card` |
+| `extend_guest` | Host | `name`, `expires` | `ok` |
+| `remove_guest` | Host | `name` | `ok` |
+| `get_card` | Host | `name` | `card` |
+| `get_status` | Host | | Status from section 6.5, the router's time, default and maximum validity |
+| `get_settings` | Administrator | | Settings. For a secret, only whether it is set |
+| `set_settings` | Administrator | `settings` | `ok` |
+
+- `expires` is a Unix timestamp. The latest allowed value is the maximum validity plus one day, so
+  that a chosen date can include its whole last day in every time zone.
+- `card`: `ssid`, `name`, `password`, `expires`, `cert_name`, `cert_fingerprint`.
+- An access point in `set_settings` has `id`, `address` and `secret`. Without a new `secret`, the one
+  stored for that `id` stays.
+- An error is `{ "error": "<code>", "message": "<English text>" }`. The page shows its own translated
+  text for each code.
+
+| Code | Meaning |
+|---|---|
+| `invalid_name`, `invalid_note`, `invalid_expires`, `invalid_settings` | Input refused. `invalid_settings` also has `field` |
+| `exists`, `not_found` | Guest exists already, or does not exist |
+| `disabled` | The guest server is switched off |
+| `cert_invalid` | Certificate missing, unreadable, not valid now, or not issued by the CA |
+| `check_failed` | FreeRADIUS refused the configuration |
+| `start_failed` | The server did not start. The previous configuration is active again |
+| `save_failed` | UCI could not be written. The previous configuration is active again |
+| `internal` | Unexpected error. Details are in the system log |
+
+## 9. Security requirements
+
+- Two ACL groups: `luci-app-peaphole` (administrator) and `luci-app-peaphole-guests` (host). An
+  administrator who is not `root` needs both.
+- The host group allows only the host methods. It gives no access to UCI, files or other ubus objects.
+  `get_card` is in the write part of the group, so a read-only login sees no passwords.
+- The README documents how to create a restricted LuCI login.
+- Files with passwords or secrets have mode 0600.
+- Passwords and shared secrets never appear in logs, process arguments, error messages or URLs.
+- No shell command is ever built from user input. Programs are started with an argument list.
+- All values are shown as text, never inserted as HTML.
+- Only PEAP with MSCHAPv2 is enabled on the guest server. TLS 1.2 is the only version: it is the
+  required minimum, and FreeRADIUS advises against TLS 1.3 for EAP by default, as clients differ.
+- PEAPhole does not open any firewall port.
+- The README explains the known limits: MSCHAPv2 is weak without certificate checking on the device,
+  router backups contain the guest passwords, and removing a guest does not end a running session.
+
+## 10. Quality requirements
+
+- American English in code, comments, documentation and user interface. All interface texts can be
+  translated through LuCI's po system.
+- Readable without color alone, usable with a keyboard and on a phone.
+- Uninstalling removes all generated files, settings and guests, and leaves other FreeRADIUS
+  configurations and the certificates in `/etc/peaphole/` unchanged. Guests and settings are kept on
+  an upgrade.
+- Conventional Commits. No direct work on the main branch.
+- No real network names, addresses, passwords or personal data in the repository. Examples use
+  `exampleguest`, 192.0.2.0/24 and radius.example.org.
+
+## 11. Tests and acceptance
+
+OpenWrt runs in QEMU. `eapol_test` acts as an access point and a client. No router hardware is needed.
+The virtual machine matches the computer: x86-64 on GitHub Actions, armsr on an arm64 computer. The
+package has no compiled code, so it is the same on both.
+
+| # | Test | Expected |
+|---|---|---|
+| 1 | Install on a clean OpenWrt 25.12 | Page appears, nothing listens on the guest port |
+| 2 | Add a guest, log in with the card data | Access-Accept with the correct Session-Timeout |
+| 3 | Wrong password, unknown user | Access-Reject |
+| 4 | Account past its end date | Access-Reject |
+| 5 | Account that ends in one hour, session length 8 hours | Session-Timeout of about one hour |
+| 6 | Remove a guest, log in again | Access-Reject |
+| 7 | Guest account on a second RADIUS server on the same router | Access-Reject |
+| 8 | EAP-TLS, EAP-TTLS or EAP-MD5 on the guest port, and MSCHAPv2 without PEAP | Access-Reject |
+| 9 | Names such as `DEFAULT`, `$INCLUDE x`, quotes, line breaks, HTML | Refused, files unchanged |
+| 10 | Host login calls administrator methods or reads UCI | Access denied |
+| 11 | Broken certificate path, or a listen address the router does not have | Error shown, previous server still running |
+| 12 | Two changes at the same time | Both are saved |
+| 13 | Search all logs for a guest password | Not found |
+| 14 | Upgrade, then uninstall | Data kept on upgrade, clean system after uninstall |
+
+Later, on real hardware: first login with an iPhone and with an Android phone.
+
+Automated checks on every change: linting, unit tests for the backend, a package build with the
+OpenWrt SDK, and the QEMU tests.
+
+## 12. Milestones
+
+1. Specification: this document, open questions settled.
+2. Guest server: generated FreeRADIUS configuration, tests 2 to 8 pass with a hand-written UCI file.
+3. Backend: ubus methods with validation, locking and rollback, tests 9, 11, 12 and 13 pass.
+4. Interface: guest list, add, extend, remove, card, settings, status.
+5. Roles: ACL groups and the restricted login, test 10 passes.
+6. Package: build, installation, upgrade and uninstall, tests 1 and 14 pass. README with screenshots
+   that show example data only.
+7. Release 0.1.0: only after the owner agrees.
+
+Ideas for later: end a running session immediately with a standard RADIUS Disconnect-Request (RFC
+5176) if the access point supports it, a card in several languages, a limit on devices per guest.
+
+## 13. Decisions
+
+1. **Separate FreeRADIUS process.** Foreign files stay untouched, and a restart does not affect other
+   Wi-Fi logins. The additional memory is about 8 MB (resident size on a 64-bit system).
+2. **Clear text password, mode 0600.** The card can be shown again. With only the NT hash it could be
+   shown once. The hash would not protect much either: it is enough to log in with MSCHAPv2.
+3. **Guests in a second UCI file,** `peaphole_guests`, so the settings can be shared without guest
+   passwords. The settings still contain the shared secrets of the access points.
+4. **Five words from the EFF short word list,** separated by hyphens. The list has 1296 words. "yo-yo"
+   is left out because of its hyphen, so 1295 words give 51.7 bits. EFF publishes its material under
+   CC BY 4.0, which allows this with attribution. The attribution is in the README and next to the
+   list.
+5. **OpenWrt 24.10 only if the same code works.** Tests run on 25.12.
+6. **"Services" → "PEAPhole"** with the subpages "Guests" and "Settings".
+7. **The repository is named PEAPhole,** as it existed already. The package is `luci-app-peaphole`.

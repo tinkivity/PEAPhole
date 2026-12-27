@@ -1,0 +1,5 @@
+node_modules/
+/build/
+/test-results/
+__pycache__/
+sbxenv.yaml
