@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: shellcheck -e SC2016 tests/*.sh root/etc/uci-defaults/80_peaphole root/etc/hotplug.d/ntp/80-peaphole
+      - run: tests/check-translations.sh
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SDK: openwrt/sdk:x86-64-25.12.7
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build with the OpenWrt SDK
+        # Release 0 is only for the test of an upgrade
+        run: |
+          mkdir -m 777 packages
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/packages:/packages" "$SDK" sh -euxc '
+            [ -d scripts ] || ./setup.sh
+            mkdir -p local/luci-app-peaphole
+            cp -R /src/Makefile /src/LICENSE /src/htdocs /src/po /src/root local/luci-app-peaphole
+            cp feeds.conf.default feeds.conf
+            echo "src-link local $PWD/local" >> feeds.conf
+            ./scripts/feeds update base packages luci local
+            ./scripts/feeds install -p local luci-app-peaphole
+            make defconfig
+            # Tools for LuCI packages. NO_DEPS then avoids building FreeRADIUS and OpenSSL
+            make package/lua/host/compile package/luci-base/host/compile
+            for release in 0 1; do
+              sed -i "s/^PKG_RELEASE:=.*/PKG_RELEASE:=$release/" local/luci-app-peaphole/Makefile
+              make package/luci-app-peaphole/compile NO_DEPS=1 V=s
+            done
+            cp bin/packages/*/local/luci-app-peaphole-*.apk /packages'
+          ls -l packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: packages/*.apk
+          if-no-files-found: error
+
+  router:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/peaphole-tests
+          key: vm-${{ hashFiles('tests/vm.sh') }}
+      - name: Install tools
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends eapoltest qemu-system-x86 qemu-utils
+          npm ci
+          npm run install-browser
+          PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install-deps webkit
+      - name: Test on OpenWrt
+        run: |
+          PACKAGE_OLD=$(realpath packages/*-r0.apk) PACKAGE_NEW=$(realpath packages/*-r1.apk) tests/run.sh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-logs
+          path: |
+            build/test-logs
+            build/test-results
