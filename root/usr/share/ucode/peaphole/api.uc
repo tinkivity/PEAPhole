@@ -2,7 +2,7 @@
 
 'use strict';
 
-import { open } from 'fs';
+import { open, readfile, unlink, writefile } from 'fs';
 import * as store from 'peaphole.store';
 import * as server from 'peaphole.server';
 import { check_settings, is_expires, is_id, is_name, is_note } from 'peaphole.validate';
@@ -325,4 +325,30 @@ export function maintain() {
 
 		return apply_saved();
 	});
+};
+
+// Before the package is removed. Settings and guests contain passwords, so they do not stay behind
+export function uninstall() {
+	const crontab = '/etc/crontabs/root';
+
+	server.with_lock(() => {
+		server.stop();
+
+		const lines = filter(split(readfile(crontab) ?? '', '\n'), line => index(line, '/usr/libexec/peaphole ') < 0);
+
+		if (trim(join('\n', lines)) == '')
+			unlink(crontab);
+		else
+			writefile(crontab, join('\n', lines));
+
+		for (let path in [ '/etc/config/peaphole', '/etc/config/peaphole.apk-new', '/etc/config/peaphole_guests' ])
+			unlink(path);
+
+		return {};
+	});
+
+	system([ '/etc/init.d/cron', 'restart' ]);
+	server.remove_run_directory();
+
+	return { ok: true };
 };

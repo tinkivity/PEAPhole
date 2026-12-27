@@ -1,0 +1,407 @@
+'use strict';
+'require view';
+'require dom';
+'require rpc';
+'require ui';
+
+const callListGuests = rpc.declare({ object: 'luci.peaphole', method: 'list_guests', reject: true });
+const callGetStatus = rpc.declare({ object: 'luci.peaphole', method: 'get_status', reject: true });
+const callAddGuest = rpc.declare({
+	object: 'luci.peaphole', method: 'add_guest', params: [ 'name', 'expires', 'note' ], reject: true
+});
+const callExtendGuest = rpc.declare({
+	object: 'luci.peaphole', method: 'extend_guest', params: [ 'name', 'expires' ], reject: true
+});
+const callRemoveGuest = rpc.declare({
+	object: 'luci.peaphole', method: 'remove_guest', params: [ 'name' ], reject: true
+});
+const callGetCard = rpc.declare({
+	object: 'luci.peaphole', method: 'get_card', params: [ 'name' ], reject: true
+});
+
+const DAY = 86400;
+const CERTIFICATE_WARNING_DAYS = 60;
+
+const CARD_STYLE = `
+	.peaphole-card dl { margin: 1em 0 }
+	.peaphole-card li { list-style: disc; color: inherit; margin-bottom: .4em }
+	.peaphole-card dt { font-weight: bold; margin-top: .6em }
+	.peaphole-card dd { margin: 0; overflow-wrap: anywhere }
+	.peaphole-card .peaphole-login { font-family: monospace; font-size: 1.35em }
+	.peaphole-card .peaphole-fingerprint { font-family: monospace }
+	@media print {
+		body > *:not(#modal_overlay), .peaphole-card .right { display: none !important }
+		body, #modal_overlay, .peaphole-card {
+			position: static !important; overflow: visible !important; width: auto !important;
+			max-width: none !important; margin: 0 !important; box-shadow: none !important;
+			border: 0 !important; background: #fff !important; color: #000 !important
+		}
+		.peaphole-card * { color: #000 !important }
+	}`;
+
+function errorText(result) {
+	switch (result.error) {
+	case 'invalid_name':
+		return _('A name has 1 to 32 characters: lowercase letters, digits, dots, hyphens and underscores.');
+	case 'invalid_note':
+		return _('The note is too long.');
+	case 'invalid_expires':
+		return _('The end date must be in the future and within the maximum validity.');
+	case 'exists':
+		return _('There is already a guest with this name.');
+	case 'not_found':
+		return _('This guest does not exist anymore.');
+	case 'disabled':
+		return _('The guest server is switched off.');
+	case 'cert_invalid':
+		return _('Nothing was changed. There is a problem with the server certificate: %s').format(result.message);
+	case 'check_failed':
+		return _('Nothing was changed. FreeRADIUS does not accept the configuration: %s').format(result.message);
+	case 'start_failed':
+		return _('Nothing was changed. The guest server did not start: %s').format(result.message);
+	case 'save_failed':
+		return _('Nothing was changed. The router could not save the change.');
+	default:
+		return _('Unexpected error: %s').format(result.message ?? result.error);
+	}
+}
+
+// Turns an error in the answer into an exception with a text for the page
+function checked(promise) {
+	return promise.then(result => {
+		if (result.error)
+			throw new Error(errorText(result));
+
+		return result;
+	});
+}
+
+function formatDate(seconds) {
+	return new Date(seconds * 1000).toLocaleString(undefined, {
+		year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+	});
+}
+
+function toInputDate(date) {
+	return '%04d-%02d-%02d'.format(date.getFullYear(), date.getMonth() + 1, date.getDate());
+}
+
+// The last second of a day in the time zone of this device
+function endOfDay(inputDate) {
+	const parts = inputDate.split('-').map(Number);
+
+	return (parts.length == 3)
+		? Math.floor(new Date(parts[0], parts[1] - 1, parts[2], 23, 59, 59).getTime() / 1000)
+		: NaN;
+}
+
+// The end of a guest's access from a date field. Throws if it is not possible
+function readDate(input, status, now) {
+	const expires = endOfDay(input.value);
+
+	if (!(expires > now && expires <= now + (status.max_days + 1) * DAY))
+		throw new Error(errorText({ error: 'invalid_expires' }));
+
+	return expires;
+}
+
+function dateInput(id, status, now, days) {
+	return E('input', {
+		'id': id,
+		'type': 'date',
+		'class': 'cbi-input-text',
+		'min': toInputDate(new Date(now * 1000)),
+		'max': toInputDate(new Date((now + status.max_days * DAY) * 1000)),
+		'value': toInputDate(new Date((now + Math.min(days, status.max_days) * DAY) * 1000))
+	});
+}
+
+function field(id, title, input, description) {
+	return E('div', { 'class': 'cbi-value' }, [
+		E('label', { 'class': 'cbi-value-title', 'for': id }, [ title ]),
+		E('div', { 'class': 'cbi-value-field' }, [
+			input,
+			description ? E('div', { 'class': 'cbi-value-description' }, [ description ]) : ''
+		])
+	]);
+}
+
+return view.extend({
+	handleSave: null,
+	handleSaveApply: null,
+	handleReset: null,
+
+	load() {
+		return Promise.all([ callListGuests(), callGetStatus(), ui.menu.load() ]);
+	},
+
+	render([ list, status, menu ]) {
+		this.writable = L.hasViewPermission();
+		// LuCI's own menu entry needs rights that a host does not have
+		this.needsLogout = !menu?.children?.admin?.children?.logout?.satisfied;
+		this.content = E('div', { 'id': 'peaphole-guests' });
+		this.show(list.guests, status);
+
+		return this.content;
+	},
+
+	refresh() {
+		return this.load().then(([ list, status ]) => this.show(list.guests, status));
+	},
+
+	// The router's time, which decides when an account ends
+	now() {
+		return Math.floor(Date.now() / 1000 + this.clockOffset);
+	},
+
+	show(guests, status) {
+		this.status = status;
+		this.clockOffset = status.now - Date.now() / 1000;
+
+		dom.content(this.content, [
+			E('h2', {}, [ _('Guests') ]),
+			E('div', { 'class': 'cbi-map-descr' },
+				[ _('Every guest logs in to the guest Wi-Fi with a user name and password of their own.') ]),
+			this.renderWarnings(status),
+			E('div', { 'class': 'cbi-section' }, [
+				this.renderGuests(guests),
+				E('div', { 'class': 'cbi-section-create' }, [
+					E('button', {
+						'class': 'btn cbi-button cbi-button-add important',
+						'click': ui.createHandlerFn(this, 'openAdd'),
+						'disabled': (this.writable && status.enabled) ? null : true
+					}, [ _('Add guest') ])
+				])
+			]),
+			E('div', { 'class': 'cbi-section' }, [
+				E('h3', {}, [ _('Status') ]),
+				this.renderStatus(status)
+			]),
+			this.needsLogout
+				? E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/services/peaphole/logout') }, [ _('Log out') ])
+				: ''
+		]);
+	},
+
+	renderWarnings(status) {
+		const warnings = [];
+		const daysLeft = status.cert ? (status.cert.not_after - status.now) / DAY : null;
+
+		if (!status.enabled)
+			warnings.push(_('The guest server is switched off. An administrator can set it up and switch it on under "Settings".'));
+		else if (!status.running)
+			warnings.push(_('The guest server is not running. Guests cannot log in.'));
+
+		if (status.enabled && status.check === false)
+			warnings.push(_('The saved configuration cannot be used: %s').format(status.message));
+
+		if (daysLeft != null && daysLeft <= 0)
+			warnings.push(_('The server certificate has expired. Devices may refuse to log in.'));
+		else if (daysLeft != null && daysLeft < CERTIFICATE_WARNING_DAYS)
+			warnings.push(_('The server certificate expires in %d days.').format(daysLeft));
+
+		return E('div', {}, [ ...warnings.map(text => E('div', { 'class': 'alert-message warning' }, [ text ])) ]);
+	},
+
+	renderStatus(status) {
+		const rows = [
+			[ _('Guest server'), !status.enabled ? _('Switched off') : status.running ? _('Running') : _('Not running') ],
+			[ _('Last configuration check'),
+				status.check == null ? _('None yet') : status.check ? _('Successful') : _('Failed') ],
+			[ _('Server certificate'),
+				status.cert ? _('%s, valid until %s').format(status.cert.name, formatDate(status.cert.not_after)) : _('None') ],
+			[ _('System clock'), status.clock ? _('Synchronized') : _('Not confirmed as synchronized') ]
+		];
+
+		return E('table', { 'class': 'table' }, [ ...rows.map(row => E('tr', { 'class': 'tr' }, [
+			E('td', { 'class': 'td left', 'width': '33%' }, [ row[0] ]),
+			E('td', { 'class': 'td left' }, [ row[1] ])
+		])) ]);
+	},
+
+	renderGuests(guests) {
+		const titles = [ _('Name'), _('Valid until'), _('Status'), '' ];
+
+		if (!guests.length)
+			return E('p', {}, [ E('em', {}, [ _('There are no guests yet.') ]) ]);
+
+		return E('table', { 'class': 'table', 'id': 'peaphole-list' }, [
+			E('tr', { 'class': 'tr table-titles' }, [ ...titles.map(title => E('th', { 'class': 'th' }, [ title ])) ]),
+			...[ ...guests ].sort((a, b) => a.name < b.name ? -1 : 1).map(guest => E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td', 'data-title': titles[0] }, [
+					E('strong', {}, [ guest.name ]),
+					guest.note ? E('div', {}, [ E('small', {}, [ guest.note ]) ]) : ''
+				]),
+				E('td', { 'class': 'td', 'data-title': titles[1] }, [ formatDate(guest.expires) ]),
+				E('td', { 'class': 'td', 'data-title': titles[2] }, [ this.statusText(guest.expires) ]),
+				E('td', { 'class': 'td cbi-section-actions' }, [ E('div', {}, [
+					this.renderAction(_('Card'), _('Show the card of %s'), 'cbi-button-action', 'openCard', guest),
+					' ',
+					this.renderAction(_('Extend'), _('Change the end date of %s'), 'cbi-button-edit', 'openExtend', guest),
+					' ',
+					this.renderAction(_('Remove'), _('Remove %s'), 'cbi-button-remove', 'openRemove', guest)
+				]) ])
+			]))
+		]);
+	},
+
+	renderAction(text, label, style, handler, guest) {
+		return E('button', {
+			'class': 'btn cbi-button ' + style,
+			'aria-label': label.format(guest.name),
+			'click': ui.createHandlerFn(this, handler, guest),
+			'disabled': this.writable ? null : true
+		}, [ text ]);
+	},
+
+	statusText(expires) {
+		const now = this.now();
+
+		if (expires <= now)
+			return _('Expired');
+
+		return (expires <= endOfDay(toInputDate(new Date(now * 1000)))) ? _('Expires today') : _('Active');
+	},
+
+	// A dialog with an error line. onConfirm returns a promise. If it fails, the dialog stays open
+	openDialog(title, content, button, style, onConfirm) {
+		const error = E('div', { 'class': 'alert-message warning', 'role': 'alert', 'style': 'display:none' });
+		const submit = ui.createHandlerFn(this, () => {
+			error.style.display = 'none';
+
+			return onConfirm().catch(e => {
+				error.textContent = e.message;
+				error.style.display = '';
+			});
+		});
+		const confirm = E('button', { 'class': 'btn cbi-button important ' + style, 'click': submit }, [ button ]);
+		const dialog = ui.showModal([ title ], [
+			...content,
+			error,
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Cancel') ]),
+				' ',
+				confirm
+			])
+		]);
+
+		dialog.querySelectorAll('input').forEach(input => input.addEventListener('keydown', ev => {
+			if (ev.key == 'Enter')
+				confirm.click();
+		}));
+		(dialog.querySelector('input') ?? confirm).focus();
+	},
+
+	openAdd() {
+		const status = this.status;
+		const now = this.now();
+		const presets = [ 1, 7 ].concat([ 1, 7 ].includes(status.default_days) ? [] : [ status.default_days ])
+			.filter(days => days <= status.max_days)
+			.sort((a, b) => a - b);
+		const name = E('input', {
+			'id': 'peaphole-name', 'type': 'text', 'class': 'cbi-input-text', 'maxlength': 32,
+			'autocapitalize': 'none', 'autocorrect': 'off', 'autocomplete': 'off', 'spellcheck': 'false'
+		});
+		const note = E('input', {
+			'id': 'peaphole-note', 'type': 'text', 'class': 'cbi-input-text', 'maxlength': 200, 'autocomplete': 'off'
+		});
+		const date = dateInput('peaphole-date', status, now, status.default_days);
+		const dateField = field('peaphole-date', _('Last day'), date);
+		const validity = E('select', {
+			'id': 'peaphole-validity', 'class': 'cbi-input-select',
+			'change': () => { dateField.style.display = validity.value ? 'none' : ''; }
+		}, [
+			...presets.map(days => E('option', {
+				'value': days, 'selected': (days == status.default_days) ? '' : null
+			}, [ (days == 1) ? _('1 day') : (days == 7) ? _('1 week') : _('%d days').format(days) ])),
+			E('option', { 'value': '' }, [ _('Until a date') ])
+		]);
+
+		dateField.style.display = 'none';
+
+		this.openDialog(_('Add guest'), [
+			field('peaphole-name', _('User name'), name,
+				_('Lowercase letters, digits, dots, hyphens and underscores.')),
+			field('peaphole-validity', _('Valid for'), validity),
+			dateField,
+			field('peaphole-note', _('Note (optional)'), note)
+		], _('Add guest'), 'cbi-button-add', async () => {
+			const expires = validity.value ? this.now() + validity.value * DAY : readDate(date, status, this.now());
+
+			return checked(callAddGuest(name.value, expires, note.value.trim())).then(result => {
+				this.showCard(result.card);
+
+				return this.refresh();
+			});
+		});
+	},
+
+	openExtend(guest) {
+		const now = this.now();
+		const date = dateInput('peaphole-date', this.status, now, this.status.default_days);
+
+		this.openDialog(_('Change the end date of %s').format(guest.name), [
+			E('p', {}, [ _('Now valid until %s. The password stays the same.').format(formatDate(guest.expires)) ]),
+			field('peaphole-date', _('New last day'), date)
+		], _('Save'), 'cbi-button-save', async () => {
+			const expires = readDate(date, this.status, this.now());
+
+			return checked(callExtendGuest(guest.name, expires)).then(() => {
+				ui.hideModal();
+
+				return this.refresh();
+			});
+		});
+	},
+
+	openRemove(guest) {
+		this.openDialog(_('Remove %s?').format(guest.name), [
+			E('p', {}, [ _('New logins fail immediately. A device that is already online can stay connected until its session ends.') ])
+		], _('Remove'), 'cbi-button-negative', () => checked(callRemoveGuest(guest.name)).then(() => {
+			ui.hideModal();
+
+			return this.refresh();
+		}));
+	},
+
+	openCard(guest) {
+		return checked(callGetCard(guest.name))
+			.then(result => this.showCard(result.card))
+			.catch(e => ui.addNotification(null, E('p', {}, [ e.message ]), 'error'));
+	},
+
+	showCard(card) {
+		const lines = [
+			[ _('Wi-Fi network'), card.ssid ],
+			[ _('User name'), card.name, 'peaphole-login' ],
+			[ _('Password'), card.password, 'peaphole-login' ],
+			[ _('Valid until'), formatDate(card.expires) ],
+			[ _('Name of the certificate'), card.cert_name ],
+			[ _('SHA-256 fingerprint of the certificate'), card.cert_fingerprint.replace(/:/g, ' '), 'peaphole-fingerprint' ]
+		];
+
+		// The password must not stay in the page
+		const close = () => {
+			ui.hideModal();
+			dom.content(dialog, []);
+		};
+		const dialog = ui.showModal([ _('Your access to the guest Wi-Fi') ], [
+			E('style', {}, [ CARD_STYLE ]),
+			E('dl', {}, [ ...lines.filter(line => line[1]).flatMap(line => [
+				E('dt', {}, [ line[0] ]),
+				E('dd', { 'class': line[2] ?? null }, [ line[1] ])
+			]) ]),
+			E('ul', {}, [
+				E('li', {}, [ _('Choose the Wi-Fi network and type the user name and the password.') ]),
+				E('li', {}, [ _('iPhone and iPad: On the first login, the certificate is shown as "Not Trusted". This is expected. Compare its name and fingerprint (under "More Details") with this card. Tap "Trust" only if they are the same.') ]),
+				E('li', {}, [ _('Android 13 or later: Your phone asks whether to trust this network. Compare the certificate with this card before you agree.') ]),
+				E('li', {}, [ _('Older Android versions may need the CA certificate installed first. Ask your host.') ])
+			]),
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'btn cbi-button', 'click': close }, [ _('Close') ]),
+				' ',
+				E('button', { 'class': 'btn cbi-button cbi-button-action important', 'click': () => window.print() }, [ _('Print') ])
+			])
+		], 'peaphole-card');
+	}
+});

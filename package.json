@@ -1,0 +1,16 @@
+{
+	"name": "luci-app-peaphole-tests",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"lint": "eslint . && tsc",
+		"install-browser": "PLAYWRIGHT_BROWSERS_PATH=0 playwright install webkit",
+		"test:ui": "PLAYWRIGHT_BROWSERS_PATH=0 playwright test"
+	},
+	"devDependencies": {
+		"@playwright/test": "1.65.1",
+		"@types/node": "26.6.12",
+		"eslint": "10.17.0",
+		"typescript": "7.1.2"
+	}
+}

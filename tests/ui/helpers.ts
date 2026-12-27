@@ -1,0 +1,75 @@
+import { expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+export const ROOT = { name: 'root', password: 'example-root-password' };
+export const HOST = { name: 'host', password: 'example-host-password' };
+
+const GUESTS = '/cgi-bin/luci/admin/services/peaphole/guests';
+const SETTINGS = '/cgi-bin/luci/admin/services/peaphole/settings';
+
+// Logs in, and collects the errors that the pages report from then on
+export async function logIn(page: Page, user: { name: string; password: string }): Promise<string[]> {
+	const errors: string[] = [];
+
+	await page.goto('/cgi-bin/luci/');
+	await page.locator('input[name=luci_username]').fill(user.name);
+	await page.locator('input[name=luci_password]').fill(user.password);
+	page.on('pageerror', error => errors.push(error.message));
+	await page.locator('input[name=luci_password]').press('Enter');
+	await expect(page.locator('input[name=luci_password]')).toHaveCount(0);
+
+	return errors;
+}
+
+async function call(page: Page, session: string, object: string, method: string, params: object) {
+	const response = await page.request.post('/ubus', {
+		data: { jsonrpc: '2.0', id: 1, method: 'call', params: [ session, object, method, params ] }
+	});
+
+	return (await response.json()).result?.[1];
+}
+
+// One access point and no guests, also after a test that failed
+export async function resetRouter(page: Page): Promise<void> {
+	const session = (await call(page, '0'.repeat(32), 'session', 'login', { username: ROOT.name, password: ROOT.password })).ubus_rpc_session;
+
+	for (const guest of (await call(page, session, 'luci.peaphole', 'list_guests', {})).guests)
+		await call(page, session, 'luci.peaphole', 'remove_guest', { name: guest.name });
+
+	const result = await call(page, session, 'luci.peaphole', 'set_settings', { settings: {
+		enabled: true, session_hours: 8, aps: [ { address: '192.0.2.10', secret: 'Example-Secret-0123456789' } ]
+	} });
+	expect(result).toEqual({ ok: true });
+}
+
+export async function openGuests(page: Page): Promise<void> {
+	await page.goto(GUESTS);
+	await expect(page.getByRole('heading', { name: 'Guests' })).toBeVisible();
+}
+
+export async function openSettings(page: Page): Promise<void> {
+	await page.goto(SETTINGS);
+	await expect(page.getByRole('heading', { name: 'PEAPhole settings' })).toBeVisible();
+}
+
+// Saves the settings and waits until the page is loaded again
+export async function saveSettings(page: Page): Promise<void> {
+	await Promise.all([
+		page.waitForEvent('load', { timeout: 20_000 }),
+		page.getByRole('button', { name: 'Save' }).click()
+	]);
+	await expect(page.getByRole('heading', { name: 'PEAPhole settings' })).toBeVisible();
+}
+
+export async function addGuest(page: Page, name: string, validity: string, note = ''): Promise<void> {
+	await page.getByRole('button', { name: 'Add guest' }).click();
+	await page.getByLabel('User name').fill(name);
+	await page.getByLabel('Valid for').selectOption({ label: validity });
+	await page.getByLabel('Note (optional)').fill(note);
+	await page.getByLabel('Note (optional)').press('Enter');
+	await expect(page.locator('.peaphole-card')).toBeVisible();
+}
+
+export function guestRow(page: Page, name: string) {
+	return page.locator('#peaphole-list tr').filter({ has: page.locator('strong', { hasText: new RegExp(`^${name}$`) }) });
+}

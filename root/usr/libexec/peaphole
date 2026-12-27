@@ -3,15 +3,16 @@
 //   peaphole apply      starts the guest server with the configuration in UCI, or stops it
 //   peaphole stop       stops the guest server
 //   peaphole maintain   deletes old guests, then the same as apply
+//   peaphole uninstall  stops the guest server and deletes settings, guests and the daily task
 
 'use strict';
 
 import * as api from 'peaphole.api';
 
-const command = { apply: api.apply, stop: api.stop, maintain: api.maintain }[ARGV[0]];
+const command = { apply: api.apply, stop: api.stop, maintain: api.maintain, uninstall: api.uninstall }[ARGV[0]];
 
 if (!command) {
-	warn('usage: peaphole apply | stop | maintain\n');
+	warn('usage: peaphole apply | stop | maintain | uninstall\n');
 	exit(2);
 }
 

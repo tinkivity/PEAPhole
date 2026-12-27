@@ -17,8 +17,12 @@
 		"description": "PEAPhole: guests (host)",
 		"read": {
 			"ubus": {
-				"luci.peaphole": [ "list_guests", "get_status" ]
-			}
+				"luci.peaphole": [ "list_guests", "get_status" ],
+				"luci": [ "getFeatures" ],
+				"session": [ "access" ],
+				"uci": [ "changes", "get" ]
+			},
+			"uci": [ "luci" ]
 		},
 		"write": {
 			"ubus": {

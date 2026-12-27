@@ -32,5 +32,18 @@
 		"depends": {
 			"acl": [ "luci-app-peaphole" ]
 		}
+	},
+
+	"admin/services/peaphole/logout": {
+		"order": 30,
+		"action": {
+			"type": "function",
+			"module": "luci.controller.admin.index",
+			"function": "action_logout"
+		},
+		"depends": {
+			"acl": [ "luci-app-peaphole-guests" ]
+		},
+		"firstchild_ineligible": true
 	}
 }

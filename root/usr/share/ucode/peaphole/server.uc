@@ -41,6 +41,17 @@ function remove_directory(path) {
 	fs.rmdir(path);
 }
 
+// Deletes everything that PEAPhole keeps in memory. The server must be stopped
+export function remove_run_directory() {
+	remove_directory(`${RUN}/uci`);
+
+	for (let name in fs.lsdir(RUN) ?? [])
+		if (match(name, /^conf\./))
+			remove_directory(`${RUN}/${name}`);
+
+	remove_directory(RUN);
+};
+
 function write_file(path, content) {
 	const file = fs.open(path, 'w', 0600);
 
