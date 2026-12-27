@@ -51,8 +51,8 @@ src-git peaphole https://github.com/tinkivity/PEAPhole.git;main
 ./scripts/feeds install luci-app-peaphole
 ```
 
-The app then appears in LuCI under **Services → PEAPhole**. Nothing listens until you switch the guest
-server on.
+Log out of LuCI and log in again. The app then appears under **Services → PEAPhole**. Nothing listens
+until you switch the guest server on.
 
 FreeRADIUS brings a service of its own, `radiusd`, which PEAPhole does not use. If you do not use it
 either, you can switch it off: `/etc/init.d/radiusd disable; /etc/init.d/radiusd stop`
@@ -106,6 +106,19 @@ another zone, allow UDP port 1822 from the access points only.
 
 Create a Wi-Fi network with WPA Enterprise, and enter the address of the router, port 1822 and the
 shared secret as the RADIUS authentication server. PEAPhole does not offer RADIUS accounting.
+
+The router itself can be the access point, too. OpenWrt's standard Wi-Fi package cannot do WPA Enterprise,
+so replace it first. All Wi-Fi networks of the router are off for some seconds, so use a cable:
+
+```sh
+apk update
+apk add --cache-packages --cache-predownload wpad-mbedtls '!wpad-basic-mbedtls'
+/etc/init.d/wpad restart
+wifi reload
+```
+
+Without the restart, the old program keeps running and the network does not start. In PEAPhole's
+settings, add the listen address as the address of the access point.
 
 ### 4. A login for hosts (optional)
 
