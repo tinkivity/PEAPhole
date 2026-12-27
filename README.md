@@ -9,6 +9,7 @@ also called WPA Enterprise: add a guest, choose how long the access is valid, ha
 ![The guest list](docs/images/guests.png)
 
 - Every guest has a user name, a generated password of five words, and an end date.
+- The list shows who is online, and each guest has a connection history.
 - The card shows everything a guest needs, on the screen or printed.
 - A FreeRADIUS server of its own checks the logins. It accepts only PEAP with MSCHAPv2, and other
   RADIUS settings on the router stay untouched.
@@ -36,7 +37,7 @@ Run on the router, which needs a connection to the internet:
 
 ```sh
 cd /tmp
-wget -O peaphole.apk https://github.com/tinkivity/PEAPhole/releases/download/v0.1.0/luci-app-peaphole-0.1.0-r1.apk
+wget -O peaphole.apk https://github.com/tinkivity/PEAPhole/releases/download/v0.2.0/luci-app-peaphole-0.2.0-r1.apk
 apk update
 apk add --allow-untrusted ./peaphole.apk
 ```
@@ -106,12 +107,18 @@ worked.
 
 The listen address is the address of the router in the network of the access points. PEAPhole does not
 change the firewall. In OpenWrt's default settings, devices in the `lan` zone can reach the router. For
-another zone, allow UDP port 1822 from the access points only.
+another zone, allow UDP ports 1822 and 1823 from the access points only.
 
 ### 3. Access points
 
 Create a Wi-Fi network with WPA Enterprise, and enter the address of the router, port 1822 and the
-shared secret as the RADIUS authentication server. PEAPhole does not offer RADIUS accounting.
+shared secret as the RADIUS authentication server.
+
+To see who is online, also enter an accounting server: the same address and shared secret, and port 1823.
+Without it, PEAPhole knows only when a guest last logged in. Data of connections is kept in memory, for 30
+days at most, and is gone after a restart of the router.
+
+![The history of a guest](docs/images/history.png)
 
 The router itself can be the access point, too. OpenWrt's standard Wi-Fi package cannot do WPA Enterprise,
 so replace it first. All Wi-Fi networks of the router are off for some seconds, so use a cable:
@@ -157,7 +164,8 @@ Without the line with `write`, the login can see the list, but no passwords, and
   text, and `/etc/config/peaphole` the shared secrets. Both are part of every backup of the router.
 - **The clock matters.** End dates only work if the time of the router is right. The page shows whether
   it is synchronized.
-- **The log contains names.** The system log shows who logged in when, but no passwords.
+- **The history and the log contain personal data.** Administrators can see when guests were online, and
+  with which device. Tell your guests, as the law may require it. Hosts see only whether a guest is online.
 - **Uninstalling deletes the guests and settings.** Your certificates in `/etc/peaphole/` stay.
 
 ## Changing the configuration by hand
@@ -180,7 +188,7 @@ tests/run.sh                   # all tests, on several virtual machines at once
 tests/run.sh roles.Roles ui    # only some
 ```
 
-To publish a version, set `PKG_VERSION`, describe it in `CHANGELOG.md` and push a tag such as `v0.1.0`.
+To publish a version, set `PKG_VERSION`, describe it in `CHANGELOG.md` and push a tag such as `v0.2.0`.
 GitHub Actions then builds and tests the package, and creates the release if everything passes.
 
 To try it out, start a machine and copy the app to it:

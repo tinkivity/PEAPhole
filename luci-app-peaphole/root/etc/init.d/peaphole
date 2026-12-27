@@ -25,7 +25,7 @@ stop() {
 }
 
 running() {
-	ubus call service list '{"name":"peaphole"}' | grep -q '"running": true'
+	[ "$(ubus call service list '{"name":"peaphole"}' | jsonfilter -e '@.peaphole.instances.guests.running')" = true ]
 }
 
 status() {

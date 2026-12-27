@@ -1,4 +1,4 @@
-const luci = [ 'view', 'dom', 'form', 'rpc', 'ui', 'E', 'L', '_' ];
+const luci = [ 'view', 'dom', 'form', 'poll', 'rpc', 'ui', 'E', 'L', '_' ];
 const browser = [ 'window', 'document' ];
 
 export default [

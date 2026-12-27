@@ -5,6 +5,7 @@
 import { connect } from 'ubus';
 import * as fs from 'fs';
 import { check_settings } from 'peaphole.validate';
+import { REPORT_INTERVAL, guest_key } from 'peaphole.sessions';
 
 const RUN = '/var/run/peaphole';
 const ACTIVE = `${RUN}/active`;
@@ -160,6 +161,11 @@ function start(port) {
 				env: { LD_LIBRARY_PATH: LIBRARIES, PEAPHOLE_CONF: directory },
 				// Without a limit: at boot, the listen address may appear later than the server
 				respawn: [ '3600', '5', '0' ]
+			},
+			// The server only adds to the file with the reports, so it must be emptied now and then
+			collector: {
+				command: [ '/bin/sh', '-c', `while sleep ${REPORT_INTERVAL}; do /usr/libexec/peaphole collect; done` ],
+				respawn: []
 			}
 		}
 	});
@@ -256,7 +262,7 @@ function prepare(settings, guests) {
 
 	const revision = `conf.${time()}.${clock(true)[1]}`;
 	const directory = `${RUN}/${revision}`;
-	const scope = { settings, guests, cert, quote };
+	const scope = { settings, guests, cert, quote, guest_key, REPORT_INTERVAL };
 
 	fs.mkdir(directory, 0700);
 
@@ -319,7 +325,7 @@ export function apply(settings, guests, save) {
 		result = failure('save_failed', 'Cannot write the FreeRADIUS files');
 	else if (!start(settings.listen_port))
 		result = failure('start_failed',
-			`The guest server cannot listen on ${settings.listen_addr} port ${settings.listen_port}`);
+			`The guest server cannot listen on ${settings.listen_addr} ports ${settings.listen_port} and ${settings.acct_port}`);
 	else if (save && !save())
 		result = failure('save_failed', 'Cannot write the configuration');
 

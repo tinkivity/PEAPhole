@@ -25,6 +25,10 @@ return {
 			args: { name: '' },
 			call: request => api.get_card(request.args.name)
 		},
+		get_connections: {
+			args: { name: '' },
+			call: request => api.get_connections(request.args.name)
+		},
 		get_status: {
 			call: () => api.get_status()
 		},

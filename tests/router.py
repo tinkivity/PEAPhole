@@ -1,9 +1,12 @@
 """Helpers for tests that talk to an OpenWrt router in a virtual machine (tests/vm.sh)."""
 
+import hashlib
 import json
 import os
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -15,6 +18,7 @@ PORT = int(os.environ.get("VM_PORT", "21000"))
 WEB = f"http://127.0.0.1:{PORT}"
 GUEST_PORT = PORT + 2
 OTHER_PORT = PORT + 3
+REPORT_PORT = PORT + 4
 SECRET = "Example-Secret-0123456789"
 # QEMU shows connections from this computer as this address
 HERE = "192.168.1.2"
@@ -109,6 +113,7 @@ SETTINGS = {
     "ssid": "Example Guest",
     "listen_addr": SERVER,
     "listen_port": 1822,
+    "acct_port": 1823,
     "cert": "/etc/peaphole/server.pem",
     "key": "/etc/peaphole/server.key",
     "ca": "/etc/peaphole/ca.pem",
@@ -129,11 +134,19 @@ class Login:
         self.rejected = "code=3 (Access-Reject)" in output
         found = re.search(r"Attribute 27 \(Session-Timeout\) length=6\s+Value: (\d+)", output)
         self.timeout = int(found[1]) if found else None
+        # What an access point repeats in its reports
+        answer = output.rpartition("code=2 (Access-Accept)")[2]
+        found = re.search(r"Attribute 25 \(Class\) length=\d+\s+Value: ([0-9a-f]+)", answer)
+        self.guest_class = bytes.fromhex(found[1]) if found else None
+        found = re.search(r"Attribute 1 \(User-Name\) length=\d+\s+Value: '(.*)'", answer)
+        self.user = found[1] if found else None
+        found = re.search(r"Attribute 85 \(Acct-Interim-Interval\) length=6\s+Value: (\d+)", answer)
+        self.interval = int(found[1]) if found else None
 
 
 def login(certs, name, password, eap="PEAP", phase2="auth=MSCHAPV2", port=GUEST_PORT, secret=SECRET, ca="ca"):
     """Logs in like a guest device behind an access point."""
-    lines = ['ssid="Example Guest"', "key_mgmt=WPA-EAP", f"eap={eap}", f'identity="{name}"']
+    lines = ['ssid="Example Guest"', "key_mgmt=WPA-EAP", f"eap={eap}", f"identity={name.encode().hex()}"]
     if ca:
         lines.append(f'ca_cert="{certs.path(ca + ".pem")}"')
     if eap in ("PEAP", "TTLS"):
@@ -148,6 +161,37 @@ def login(certs, name, password, eap="PEAP", phase2="auth=MSCHAPV2", port=GUEST_
         done = subprocess.run(["eapol_test", "-c", file.name, "-a", "127.0.0.1", "-p", str(port), "-s", secret,
                                "-t", "10", "-r", "0"], capture_output=True, text=True)
     return Login(done.stdout)
+
+
+START, STOP, UPDATE, ACCESS_POINT_ON, ACCESS_POINT_OFF = 1, 2, 3, 7, 8
+
+
+def report(kind, user=None, guest_class=None, device="B2-DB-78-11-FE-76", radio="02-00-00-00-00-00:Example Guest",
+           session="1F2E3D4C5B6A7988", seconds=None, received=None, sent=None, secret=SECRET, tries=2):
+    """Reports a connection like an access point (RFC 2866). Returns whether the server confirmed it."""
+    attributes = b""
+    for number, value in [(40, kind), (1, user), (25, guest_class), (31, device), (30, radio), (44, session),
+                          (46, seconds), (42, received), (43, sent)]:
+        if value is None:
+            continue
+        if isinstance(value, int):
+            value = struct.pack("!I", value)
+        elif isinstance(value, str):
+            value = value.encode()
+        attributes += bytes([number, len(value) + 2]) + value
+    head = struct.pack("!BBH", 4, os.urandom(1)[0], 20 + len(attributes))
+    check = hashlib.md5(head + bytes(16) + attributes + secret.encode()).digest()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.settimeout(1)
+        for _ in range(tries):
+            udp.sendto(head + check + attributes, ("127.0.0.1", REPORT_PORT))
+            try:
+                answer = udp.recv(4096)
+            except OSError:
+                continue
+            good = hashlib.md5(answer[:4] + check + answer[20:] + secret.encode()).digest()
+            return answer[0] == 5 and answer[1] == head[1] and answer[4:20] == good
+    return False
 
 
 class RouterTest(unittest.TestCase):

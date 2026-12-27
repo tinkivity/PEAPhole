@@ -30,6 +30,7 @@ In scope:
 - A card for the guest, to show on screen or print
 - A FreeRADIUS guest server that accepts only PEAP with MSCHAPv2
 - A settings page and a status display
+- Who is online, and a connection history for each guest, in memory only
 - A restricted LuCI login for the Host role
 
 Out of scope:
@@ -38,7 +39,6 @@ Out of scope:
 - Configuring access points, VLANs or firewall rules
 - Vendor-specific features of any access point brand. PEAPhole works with every access point that
   supports standard WPA Enterprise with an external RADIUS server
-- RADIUS accounting
 - Captive portals, vouchers, payment, bandwidth limits
 - Cloud services, telemetry or any outgoing connection
 
@@ -48,7 +48,7 @@ Out of scope:
 |---|---|
 | OpenWrt | 25.12 (apk). 24.10: see decision 5 |
 | FreeRADIUS | `freeradius3` 3.2.x from the OpenWrt package feed |
-| FreeRADIUS modules | `freeradius3-mod-eap`, `-mod-eap-peap`, `-mod-eap-mschapv2`, `-mod-mschap`, `-mod-files`, `-mod-expiration` |
+| FreeRADIUS modules | `freeradius3-mod-eap`, `-mod-eap-peap`, `-mod-eap-mschapv2`, `-mod-mschap`, `-mod-files`, `-mod-expiration`, `-mod-linelog` |
 | Other packages | `openssl-util`, to read certificates and check them against the CA |
 | Frontend | LuCI client-side JavaScript views. No framework, no build step, no external resources |
 | Backend | ucode script for rpcd, called through ubus |
@@ -70,7 +70,9 @@ Prior art was read, but no code was reused:
 ## 5. Architecture
 
 ```
-Guest device -> access point -> RADIUS -> guest server (own process and port, PEAP only)
+Guest device -> access point -> RADIUS -> guest server (own process and ports, PEAP only)
+                                                 |
+                                                 v lines about logins and connections, in memory
                                                  ^
                                                  | generated files in /var/run/peaphole
 LuCI page -> rpcd/ubus -> peaphole backend (ucode) -> UCI configuration
@@ -88,7 +90,7 @@ subfolders **(verified)**. Tests, documentation and the workflow are outside of 
 | `root/etc/uci-defaults/80_peaphole` | Creates `/etc/config/peaphole_guests` (0600) and the daily cron line |
 | `root/etc/hotplug.d/ntp/80-peaphole` | Notes when the clock is synchronized |
 | `root/lib/upgrade/keep.d/luci-app-peaphole` | Keeps `/etc/peaphole/`, a place for the certificates, on a firmware upgrade |
-| `root/usr/libexec/peaphole` | Command line: `apply`, `stop`, `maintain`, `uninstall` |
+| `root/usr/libexec/peaphole` | Command line: `apply`, `stop`, `maintain`, `collect`, `uninstall` |
 | `root/usr/share/luci/menu.d/luci-app-peaphole.json` | Menu |
 | `root/usr/share/peaphole/` | FreeRADIUS templates and word list |
 | `root/usr/share/rpcd/acl.d/luci-app-peaphole.json` | Access rights |
@@ -115,10 +117,10 @@ after a reboot.
 
 ### 6.1 Guest list
 
-Columns: name, valid until, status (active, expires today, expired), actions (card, extend, remove).
-The note is shown below the name. Usable on a phone screen. Dates and "today" refer to the time zone
-of the device that shows the page. The router's own time zone is often not set, and an absolute point
-in time is stored, so both always mean the same moment.
+Columns: name, valid until, status (active, expires today, expired), connection (see section 6.7),
+actions (history, card, extend, remove). The note is shown below the name. Usable on a phone screen.
+Dates and "today" refer to the time zone of the device that shows the page. The router's own time zone
+is often not set, and an absolute point in time is stored, so both always mean the same moment.
 
 ### 6.2 Add a guest
 
@@ -147,7 +149,8 @@ The card has a print layout. It is created in the browser and never stored as a 
 - Extend: choose a new end date. The password stays the same. An earlier date is allowed, a date in
   the past is not.
 - Remove: asks for confirmation. New logins fail immediately.
-- The page states that a device that is already online can stay connected until its session ends.
+- The page says if the guest is online at the moment, and that a device that is already online can stay
+  connected until its session ends.
 - Expired guests are deleted by a daily task after a configurable number of days.
 
 ### 6.5 Status
@@ -155,6 +158,7 @@ The card has a print layout. It is created in the browser and never stored as a 
 - Whether the guest server is running.
 - Whether the last configuration check succeeded. This is about the saved configuration. A change
   that was refused is reported to the person who made it, and leaves the status as it was.
+- Whether access points have reported connections since the router started.
 - When the server certificate expires, with a warning 60 days before.
 - Whether the system clock is synchronized. OpenWrt's NTP client reports it through hotplug events
   about every 11 minutes. Without such a report, for example with another NTP client, the page says
@@ -168,6 +172,7 @@ The card has a print layout. It is created in the browser and never stored as a 
 | Network name (SSID), used only for the card | `ssid` | empty | 1 to 32 bytes |
 | Listen address | `listen_addr` | empty | IPv4 or IPv6 address |
 | Listen port | `listen_port` | 1822 | 1 to 65535 |
+| Accounting port, for the reports of access points | `acct_port` | 1823 | 1 to 65535, not the listen port |
 | Access points: address and shared secret, one or more | sections `ap` | none | Address or subnet. Secret: 16 to 64 characters, see section 7 |
 | Server certificate, key and CA certificate | `cert`, `key`, `ca` | empty | Absolute paths on the router |
 | Default validity | `default_days` | 7 days | 1 to maximum validity |
@@ -178,6 +183,28 @@ The card has a print layout. It is created in the browser and never stored as a 
 Incomplete settings can be saved while the server is switched off. Switching it on needs all of them.
 On saving with the server switched on, PEAPhole checks that the certificate is valid now, belongs to
 the key and was issued by the CA.
+
+### 6.7 Connections
+
+The access points report who is connected with RADIUS accounting (RFC 2866), a standard of all brands.
+Without these reports, everything else works, and only the time of the last login is known.
+
+- **Guest list:** "Online", with the number of devices if there are several, or when the guest was last
+  seen. It refreshes every ten seconds. For all roles.
+- **History of a guest,** the newest first: from, until, duration, device, access point and network, data
+  volume, and refused logins with the reason. Only for administrators, as it shows when guests come and
+  go.
+- **Device:** the name from the router's DHCP list if there is one, and the hardware address. Phones use
+  a random address for each network.
+- **Online** means: reported, not ended, and not silent for longer than three intervals of five minutes. An
+  access point that has never sent an update is not expected to. Then a connection counts until the
+  device would have to log in again.
+- If an access point starts again, its connections have ended. A connection that is reported again after
+  silence goes on.
+- **In memory only.** A reboot deletes everything. Devices on other access points appear again with their
+  next update. Removing a guest deletes the history.
+- **Limits:** 30 days, 100 connections and 20 refused logins per guest, 2000 entries in total. Refused
+  logins of one device within ten minutes are one entry. Unknown names are not stored.
 
 ## 7. FreeRADIUS details
 
@@ -192,7 +219,16 @@ the key and was issued by the CA.
   instance, a client could use MSCHAPv2 without the tunnel.
 - **No TLS session cache.** A resumed session would skip the inner login, so a removed guest could
   still log in.
-- **Everything else is off.** No accounting, status server, proxying or control socket. Requests must
+- **Reports.** The answer to a login contains the real name of the guest, as devices use "anonymous"
+  outside the tunnel, a `Class` with the name and an ID, and `Acct-Interim-Interval`. The access point
+  repeats name and class in its reports **(verified with hostapd)**. The ID keeps the history of a removed
+  guest apart from a new guest with the same name.
+- **File with the reports.** The module `linelog` adds a line for every login and report. It does not
+  escape anything **(verified: a line break in a user name creates a new line)**, so all texts are written
+  as hexadecimal numbers. The backend takes the file away before reading it, and FreeRADIUS then creates
+  a new one **(verified under load)**. This happens when somebody opens the page, and at least every five
+  minutes through a small second process.
+- **Everything else is off.** No status server, proxying or control socket. Requests must
   carry a `Message-Authenticator`.
 - **Restart, not HUP.** `radiusd` ignores a HUP within two seconds of the previous one
   (`main_config_hup()`), so a removed guest could stay valid. PEAPhole restarts its own server, which
@@ -240,7 +276,8 @@ ubus object `luci.peaphole`:
 
 | Method | Role | Parameters | Result |
 |---|---|---|---|
-| `list_guests` | Host | | `guests`: `name`, `note`, `expires`. No passwords |
+| `list_guests` | Host | | `guests`: `name`, `note`, `expires`, `online` (number of devices), `last_seen` (0 if unknown). No passwords. `reports`: whether access points send any |
+| `get_connections` | Administrator | `name` | `connections`: `kind` (`session`, `login`, `refused`), `start`, `end` (0 while online), `device`, `device_name`, `ap`, `network`, `downloaded`, `uploaded`, `reason`, `count` |
 | `add_guest` | Host | `name`, `expires`, `note` | `card` |
 | `extend_guest` | Host | `name`, `expires` | `ok` |
 | `remove_guest` | Host | `name` | `ok` |
@@ -328,6 +365,10 @@ package has no compiled code, so it is the same on both.
 | 12 | Two changes at the same time | Both are saved |
 | 13 | Search all logs for a guest password | Not found |
 | 14 | Upgrade, then uninstall | Data kept on upgrade, clean system after uninstall |
+| 15 | A phone connects and leaves, with simulated radios | Online, then in the history |
+| 16 | Reports with line breaks and other control characters, or a wrong shared secret | No false entry |
+| 17 | Reports while guests are added | None is lost |
+| 18 | A guest is removed and added again while the device is still connected | The new guest has no history |
 
 Tested on real hardware on 2026-12-27, with an OpenWrt One that was also the access point, and an iPhone:
 login, comparing the certificate with the card, reconnecting, and going offline when the access ends.
@@ -345,10 +386,13 @@ OpenWrt SDK, and the QEMU tests.
 5. Roles: ACL groups and the restricted login, test 10 passes.
 6. Package: build, installation, upgrade and uninstall, tests 1 and 14 pass. README with screenshots
    that show example data only.
-7. Release 0.1.0. A version tag makes the workflow publish the tested package as a GitHub release.
+7. Release 0.1.0.
+8. 0.2.0: connections, tests 15 to 18 pass.
 
-Ideas for later: end a running session immediately with a standard RADIUS Disconnect-Request (RFC
-5176) if the access point supports it, a card in several languages, a limit on devices per guest.
+A version tag makes the workflow publish the tested package as a GitHub release.
+
+Ideas for later: end a running session immediately with a standard RADIUS Disconnect-Request (RFC 5176),
+which works with hostapd **(verified)**, a card in several languages, a limit on devices per guest.
 
 ## 13. Decisions
 

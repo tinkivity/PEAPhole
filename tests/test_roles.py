@@ -32,13 +32,15 @@ class Roles(RouterTest):
         card = data["card"]
         self.assertEqual(self.call("get_card", name="exampleguest"), (OK, {"card": card}))
         self.assertEqual(self.call("extend_guest", name="exampleguest", expires=end + 60), (OK, {"ok": True}))
-        self.assertEqual(self.call("list_guests")[1]["guests"][0]["expires"], end + 60)
+        listed = self.call("list_guests")[1]["guests"][0]
+        self.assertEqual((listed["expires"], listed["online"], listed["last_seen"]), (end + 60, 0, 0))
         self.assertEqual(self.call("get_status")[1]["running"], True)
         self.assertEqual(self.call("remove_guest", name="exampleguest"), (OK, {"ok": True}))
 
     def test_10_no_administrator_methods(self):
         before = ssh("sha256sum /etc/config/*")
         self.assertEqual(self.call("get_settings")[0], ACCESS_DENIED)
+        self.assertEqual(self.call("get_connections", name="exampleguest")[0], ACCESS_DENIED)
         self.assertEqual(self.call("set_settings", settings={"enabled": False})[0], ACCESS_DENIED)
         for config in ["peaphole", "peaphole_guests", "rpcd", "network", "wireless", "system"]:
             with self.subTest(config=config):
@@ -61,7 +63,7 @@ class Roles(RouterTest):
         self.assertNotIn(SECRET, str(self.call("get", "uci", config="luci")))
 
     def test_without_login(self):
-        for method in ["list_guests", "get_status", "get_settings"]:
+        for method in ["list_guests", "get_status", "get_settings", "get_connections"]:
             self.assertEqual(rpc("0" * 32, "luci.peaphole", method, {})[0], ACCESS_DENIED)
 
     def test_read_only_host(self):

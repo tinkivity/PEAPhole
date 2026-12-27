@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from router import OPENER, ROOT, SECRET, WEB, RouterTest, login, rpc, ssh, ubus, web_login
+from router import OPENER, ROOT, SECRET, START, WEB, RouterTest, login, report, rpc, ssh, ubus, web_login
 
 
 def find_package(variable, version):
@@ -47,7 +47,7 @@ class Package(RouterTest):
         self.assertEqual(ubus("get_status")["enabled"], False)
         self.assertEqual(ssh("ls -l /etc/config/peaphole /etc/config/peaphole_guests | cut -c1-10"), "-rw-------\n" * 2)
         session = web_login("root", "")
-        self.assertEqual(rpc(session, "luci.peaphole", "list_guests", {}), (0, {"guests": []}))
+        self.assertEqual(rpc(session, "luci.peaphole", "list_guests", {}), (0, {"guests": [], "reports": False}))
         for page in ["guests", "settings"]:
             answer = OPENER.open(f"{WEB}/luci-static/resources/view/peaphole/{page}.js")
             self.assertEqual(answer.status, 200)
@@ -70,6 +70,8 @@ class Package(RouterTest):
         self.assertEqual(ubus("get_card", name="exampleguest"), {"card": card})
         self.assertTrue(ubus("get_status")["running"])
         self.assertAccepted(login(self.certs, card["name"], card["password"]))
+        self.assertTrue(report(START, user="exampleguest"))
+        self.assertEqual(ubus("list_guests")["guests"][0]["online"], 1)
         self.assertEqual(ssh("grep -c peaphole /etc/crontabs/root"), "1\n")
 
         # It starts again after a reboot
@@ -91,6 +93,7 @@ class Package(RouterTest):
                    check=False).split()
         self.assertEqual(left, ["/etc/peaphole"])
         self.assertEqual(ssh("cat /etc/crontabs/root"), "0 0 * * * true\n")
+        self.assertNotIn("peaphole", ssh("ps w"))
         self.assertNotIn("peaphole", ssh("ubus list; ubus call service list | grep -i peaphole || true"))
         self.assertEqual(ssh(f"grep -rlF -e '{SECRET}' -e '{card['password']}' /etc /usr /tmp 2>/dev/null", check=False), "")
         if ssh("[ -d /etc/freeradius3 ] && echo yes", check=False):

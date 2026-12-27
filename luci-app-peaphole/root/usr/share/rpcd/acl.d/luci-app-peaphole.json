@@ -1,9 +1,9 @@
 {
 	"luci-app-peaphole": {
-		"description": "PEAPhole: settings (administrator)",
+		"description": "PEAPhole: settings and connections (administrator)",
 		"read": {
 			"ubus": {
-				"luci.peaphole": [ "get_settings" ]
+				"luci.peaphole": [ "get_settings", "get_connections" ]
 			}
 		},
 		"write": {

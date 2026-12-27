@@ -104,6 +104,9 @@ export function check_settings(settings) {
 	if (!in_range(settings.listen_port, 1, 65535))
 		return problem('listen_port', 'The port must be between 1 and 65535');
 
+	if (!in_range(settings.acct_port, 1, 65535) || settings.acct_port == settings.listen_port)
+		return problem('acct_port', 'The accounting port must be between 1 and 65535, and not the listen port');
+
 	for (let field in [ 'cert', 'key', 'ca' ])
 		if (!optional(settings[field], is_path))
 			return problem(field, 'Must be an absolute path of letters, digits, dot, hyphen and underscore');

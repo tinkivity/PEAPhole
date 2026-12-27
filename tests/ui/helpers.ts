@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { devices, expect } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 
@@ -45,15 +46,25 @@ async function call(page: Page, session: string, object: string, method: string,
 	return (await response.json()).result?.[1];
 }
 
+// Reports a connection like an access point. The words are the arguments of report() in tests/router.py
+export function report(words: string): void {
+	const code = `from router import *; assert report(${words}), "no answer"`;
+
+	execFileSync('python3', [ '-c', code ], { env: { ...process.env, PYTHONPATH: 'tests' } });
+}
+
+// The access point that sends these reports
+export const REPORTER = { address: '192.168.1.2', secret: 'Example-Secret-0123456789' };
+
 // One access point and no guests, also after a test that failed
-export async function resetRouter(page: Page): Promise<void> {
+export async function resetRouter(page: Page, ...more: { address: string; secret: string }[]): Promise<void> {
 	const session = (await call(page, '0'.repeat(32), 'session', 'login', { username: ROOT.name, password: ROOT.password })).ubus_rpc_session;
 
 	for (const guest of (await call(page, session, 'luci.peaphole', 'list_guests', {})).guests)
 		await call(page, session, 'luci.peaphole', 'remove_guest', { name: guest.name });
 
 	const result = await call(page, session, 'luci.peaphole', 'set_settings', { settings: {
-		enabled: true, session_hours: 8, aps: [ { address: '192.0.2.10', secret: 'Example-Secret-0123456789' } ]
+		enabled: true, session_hours: 8, aps: [ { address: '192.0.2.10', secret: 'Example-Secret-0123456789' }, ...more ]
 	} });
 	expect(result).toEqual({ ok: true });
 }

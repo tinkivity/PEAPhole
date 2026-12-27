@@ -91,6 +91,20 @@ modules {
 
 	expiration {
 	}
+
+	# Both write the same fields, which sessions.uc reads. Texts are hexadecimal, as the module writes
+	# line breaks and tabs in them as they are
+	linelog reports {
+		filename = ${run_dir}/events
+		permissions = 0600
+		format = "%l\t%{Acct-Status-Type}\t%{hex:&Class}\t%{hex:&User-Name}\t%{hex:&Calling-Station-Id}\t%{hex:&Called-Station-Id}\t%{Packet-Src-IP-Address}%{Packet-Src-IPv6-Address}\t%{hex:&Acct-Session-Id}\t%{Acct-Session-Time}\t%{Acct-Input-Octets}\t%{Acct-Input-Gigawords}\t%{Acct-Output-Octets}\t%{Acct-Output-Gigawords}\t%{Acct-Delay-Time}\t"
+	}
+
+	linelog logins {
+		filename = ${run_dir}/events
+		permissions = 0600
+		format = "%l\t%{reply:Packet-Type}\t%{hex:&reply:Class}\t%{hex:&User-Name}\t%{hex:&outer.request:Calling-Station-Id}\t%{hex:&outer.request:Called-Station-Id}\t%{outer.request:Packet-Src-IP-Address}%{outer.request:Packet-Src-IPv6-Address}\t\t\t\t\t\t\t\t%{hex:&Module-Failure-Message}"
+	}
 }
 
 server outer {
@@ -98,6 +112,17 @@ server outer {
 		type = auth
 		{{ index(settings.listen_addr, ':') >= 0 ? 'ipv6addr' : 'ipv4addr' }} = {{ settings.listen_addr }}
 		port = {{ settings.listen_port }}
+	}
+
+	# Access points report here who is connected
+	listen {
+		type = acct
+		{{ index(settings.listen_addr, ':') >= 0 ? 'ipv6addr' : 'ipv4addr' }} = {{ settings.listen_addr }}
+		port = {{ settings.acct_port }}
+	}
+
+	accounting {
+		reports
 	}
 
 	authorize {
@@ -111,6 +136,10 @@ server outer {
 	post-auth {
 		update reply {
 			&Session-Timeout := &session-state:Session-Timeout
+			# The access point repeats both in its reports. Outside the tunnel, devices use another name
+			&User-Name := &session-state:User-Name
+			&Class := &session-state:Class
+			&Acct-Interim-Interval := {{ REPORT_INTERVAL }}
 		}
 	}
 }
@@ -134,6 +163,16 @@ server inner {
 	post-auth {
 		update outer.session-state {
 			&Session-Timeout := &reply:Session-Timeout
+			&User-Name := &request:User-Name
+			&Class := &reply:Class
+		}
+		logins
+
+		Post-Auth-Type REJECT {
+			# Only for names that exist
+			if (&control:Cleartext-Password) {
+				logins
+			}
 		}
 	}
 }

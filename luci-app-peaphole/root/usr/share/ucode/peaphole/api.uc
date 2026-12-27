@@ -5,6 +5,7 @@
 import { open, readfile, unlink, writefile } from 'fs';
 import * as store from 'peaphole.store';
 import * as server from 'peaphole.server';
+import * as sessions from 'peaphole.sessions';
 import { check_settings, is_expires, is_id, is_name, is_note } from 'peaphole.validate';
 
 const WORDS = '/usr/share/peaphole/words.txt';
@@ -87,14 +88,50 @@ function change_guests(settings, guests, save) {
 		return failure('save_failed', 'Cannot write the configuration');
 }
 
+// The guests and their connections, with all reports taken over
+function load_connections() {
+	return server.with_lock(() => {
+		const guests = store.load_guests().guests;
+
+		return { guests, data: sessions.collect(guests, store.load_settings().session_hours) };
+	});
+}
+
 export function list_guests() {
+	const loaded = load_connections();
+
+	if (loaded.error)
+		return loaded;
+
 	return {
-		guests: map(store.load_guests().guests, guest => ({
+		guests: map(loaded.guests, guest => ({
 			name: guest.name,
 			note: guest.note,
-			expires: guest.expires
-		}))
+			expires: guest.expires,
+			...sessions.summary(loaded.data, guest)
+		})),
+		reports: loaded.data.reports
 	};
+};
+
+export function get_connections(name) {
+	if (!is_name(name))
+		return INVALID_NAME;
+
+	const loaded = load_connections();
+
+	if (loaded.error)
+		return loaded;
+
+	const guest = find_guest(loaded.guests, name);
+
+	return guest ? { connections: sessions.history(loaded.data, guest) } : NOT_FOUND;
+};
+
+export function collect() {
+	const loaded = load_connections();
+
+	return loaded.error ? loaded : { ok: true };
 };
 
 export function add_guest(name, expires, note) {
@@ -119,7 +156,7 @@ export function add_guest(name, expires, note) {
 		if (find_guest(guests, name))
 			return failure('exists', 'There is already a guest with this name');
 
-		const guest = { name, password: make_password(), expires, note };
+		const guest = { name, id: hexenc(random_bytes(8)), password: make_password(), expires, note };
 		const problem = change_guests(settings, [ ...guests, guest ], () => store.save_guest(guest));
 
 		if (problem)

@@ -47,7 +47,8 @@ class Guests(Backend):
         self.assertEqual(ubus("get_card", name="exampleguest"), {"card": card})
         self.assertAccepted(login(self.certs, card["name"], card["password"]), timeout=8 * 3600)
         listed = ubus("list_guests")["guests"]
-        self.assertEqual(listed, [{"name": "exampleguest", "note": "Example", "expires": card["expires"]}])
+        self.assertEqual(listed, [{"name": "exampleguest", "note": "Example", "expires": card["expires"],
+                                   "online": 0, "last_seen": listed[0]["last_seen"]}])
 
     def test_9_bad_names(self):
         self.add("exampleguest")

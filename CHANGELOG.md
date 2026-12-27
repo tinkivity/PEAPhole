@@ -2,6 +2,13 @@
 
 The lines of a paragraph are not wrapped, as GitHub would show the line breaks in a release.
 
+## 0.2.0
+
+- The guest list shows who is online, and when the others were last seen
+- Every guest has a history: when, how long, with which device, through which access point, how much data, and refused logins. Only administrators see it. It is kept in memory, until the router restarts
+
+To use it, enter an accounting server in your access points: the address of the router, the same shared secret, and UDP port 1823. After the upgrade, log out of LuCI and log in again.
+
 ## 0.1.0
 
 The first release.

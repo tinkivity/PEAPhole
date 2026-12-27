@@ -1,6 +1,7 @@
 'use strict';
 'require view';
 'require dom';
+'require poll';
 'require rpc';
 'require ui';
 
@@ -19,7 +20,13 @@ const callGetCard = rpc.declare({
 	object: 'luci.peaphole', method: 'get_card', params: [ 'name' ], reject: true
 });
 
+// Only for administrators
+const callGetConnections = rpc.declare({
+	object: 'luci.peaphole', method: 'get_connections', params: [ 'name' ], reject: true
+});
+
 const DAY = 86400;
+const REFRESH_SECONDS = 10;
 const CERTIFICATE_WARNING_DAYS = 60;
 
 const CARD_STYLE = `
@@ -82,6 +89,15 @@ function formatDate(seconds) {
 	});
 }
 
+function formatDuration(seconds) {
+	const minutes = Math.floor(seconds / 60);
+
+	if (minutes < 1)
+		return _('less than a minute');
+
+	return (minutes < 60) ? _('%d min').format(minutes) : _('%d h %d min').format(minutes / 60, minutes % 60);
+}
+
 function toInputDate(date) {
 	return '%04d-%02d-%02d'.format(date.getFullYear(), date.getMonth() + 1, date.getDate());
 }
@@ -139,14 +155,30 @@ return view.extend({
 		this.writable = L.hasViewPermission();
 		// LuCI's own menu entry needs rights that a host does not have
 		this.needsLogout = !menu?.children?.admin?.children?.logout?.satisfied;
+		// Only administrators see the settings and the connections
+		this.isAdministrator = !!menu?.children?.admin?.children?.services?.children?.peaphole?.children?.settings?.satisfied;
 		this.content = E('div', { 'id': 'peaphole-guests' });
-		this.show(list.guests, status);
+		this.show(list, status);
+		poll.add(() => this.refreshOnline(), REFRESH_SECONDS);
 
 		return this.content;
 	},
 
 	refresh() {
-		return this.load().then(([ list, status ]) => this.show(list.guests, status));
+		return this.load().then(([ list, status ]) => this.show(list, status));
+	},
+
+	// Changes only what differs, as somebody may be using a button or reading a dialog
+	refreshOnline() {
+		return callListGuests().then(list => {
+			for (const { name, online, last_seen } of list.guests ?? []) {
+				const row = this.rows[name];
+
+				// The buttons use the same object
+				if (row)
+					dom.content(row.cell, [ ...this.onlineContent(Object.assign(row.guest, { online, last_seen })) ]);
+			}
+		});
 	},
 
 	// The router's time, which decides when an account ends
@@ -154,7 +186,7 @@ return view.extend({
 		return Math.floor(Date.now() / 1000 + this.clockOffset);
 	},
 
-	show(guests, status) {
+	show(list, status) {
 		this.status = status;
 		this.clockOffset = status.now - Date.now() / 1000;
 
@@ -164,7 +196,7 @@ return view.extend({
 				[ _('Every guest logs in to the guest Wi-Fi with a user name and password of their own.') ]),
 			this.renderWarnings(status),
 			E('div', { 'class': 'cbi-section' }, [
-				this.renderGuests(guests),
+				this.renderGuests(list.guests ?? []),
 				E('div', { 'class': 'cbi-section-create' }, [
 					E('button', {
 						'class': 'btn cbi-button cbi-button-add important',
@@ -175,7 +207,7 @@ return view.extend({
 			]),
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, [ _('Status') ]),
-				this.renderStatus(status)
+				this.renderStatus(status, list.reports)
 			]),
 			this.needsLogout
 				? E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/services/peaphole/logout') }, [ _('Log out') ])
@@ -203,13 +235,15 @@ return view.extend({
 		return E('div', {}, [ ...warnings.map(text => E('div', { 'class': 'alert-message warning' }, [ text ])) ]);
 	},
 
-	renderStatus(status) {
+	renderStatus(status, reports) {
 		const rows = [
 			[ _('Guest server'), !status.enabled ? _('Switched off') : status.running ? _('Running') : _('Not running') ],
 			[ _('Last configuration check'),
 				status.check == null ? _('None yet') : status.check ? _('Successful') : _('Failed') ],
 			[ _('Server certificate'),
 				status.cert ? _('%s, valid until %s').format(status.cert.name, formatDate(status.cert.not_after)) : _('None') ],
+			[ _('Reports from access points'),
+				reports ? _('Received') : _('None yet. To see who is online, set the accounting server in the access points.') ],
 			[ _('System clock'), status.clock ? _('Synchronized') : _('Not confirmed as synchronized') ]
 		];
 
@@ -220,37 +254,59 @@ return view.extend({
 	},
 
 	renderGuests(guests) {
-		const titles = [ _('Name'), _('Valid until'), _('Status'), '' ];
+		const titles = [ _('Name'), _('Valid until'), _('Status'), _('Connection'), '' ];
+
+		this.rows = {};
 
 		if (!guests.length)
 			return E('p', {}, [ E('em', {}, [ _('There are no guests yet.') ]) ]);
 
 		return E('table', { 'class': 'table', 'id': 'peaphole-list' }, [
 			E('tr', { 'class': 'tr table-titles' }, [ ...titles.map(title => E('th', { 'class': 'th' }, [ title ])) ]),
-			...[ ...guests ].sort((a, b) => a.name < b.name ? -1 : 1).map(guest => E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td', 'data-title': titles[0] }, [
-					E('strong', {}, [ guest.name ]),
-					guest.note ? E('div', {}, [ E('small', {}, [ guest.note ]) ]) : ''
-				]),
-				E('td', { 'class': 'td', 'data-title': titles[1] }, [ formatDate(guest.expires) ]),
-				E('td', { 'class': 'td', 'data-title': titles[2] }, [ this.statusText(guest.expires) ]),
-				E('td', { 'class': 'td cbi-section-actions' }, [ E('div', {}, [
-					this.renderAction(_('Card'), _('Show the card of %s'), 'cbi-button-action', 'openCard', guest),
-					' ',
-					this.renderAction(_('Extend'), _('Change the end date of %s'), 'cbi-button-edit', 'openExtend', guest),
-					' ',
-					this.renderAction(_('Remove'), _('Remove %s'), 'cbi-button-remove', 'openRemove', guest)
-				]) ])
-			]))
+			...[ ...guests ].sort((a, b) => a.name < b.name ? -1 : 1).map(guest => this.renderGuest(guest, titles))
 		]);
 	},
 
-	renderAction(text, label, style, handler, guest) {
+	renderGuest(guest, titles) {
+		const cell = E('td', { 'class': 'td', 'data-title': titles[3] }, [ ...this.onlineContent(guest) ]);
+
+		this.rows[guest.name] = { guest, cell };
+
+		return E('tr', { 'class': 'tr' }, [
+			E('td', { 'class': 'td', 'data-title': titles[0] }, [
+				E('strong', {}, [ guest.name ]),
+				guest.note ? E('div', {}, [ E('small', {}, [ guest.note ]) ]) : ''
+			]),
+			E('td', { 'class': 'td', 'data-title': titles[1] }, [ formatDate(guest.expires) ]),
+			E('td', { 'class': 'td', 'data-title': titles[2] }, [ this.statusText(guest.expires) ]),
+			cell,
+			E('td', { 'class': 'td cbi-section-actions' }, [ E('div', {}, [
+				...(this.isAdministrator ? [
+					this.renderAction(_('History'), _('Show the connections of %s'), 'cbi-button-action', 'openConnections', guest, true),
+					' '
+				] : []),
+				this.renderAction(_('Card'), _('Show the card of %s'), 'cbi-button-action', 'openCard', guest),
+				' ',
+				this.renderAction(_('Extend'), _('Change the end date of %s'), 'cbi-button-edit', 'openExtend', guest),
+				' ',
+				this.renderAction(_('Remove'), _('Remove %s'), 'cbi-button-remove', 'openRemove', guest)
+			]) ])
+		]);
+	},
+
+	onlineContent(guest) {
+		if (guest.online)
+			return [ E('strong', {}, [ (guest.online == 1) ? _('Online') : _('Online with %d devices').format(guest.online) ]) ];
+
+		return [ guest.last_seen ? _('Last seen %s').format(formatDate(guest.last_seen)) : '–' ];
+	},
+
+	renderAction(text, label, style, handler, guest, always) {
 		return E('button', {
 			'class': 'btn cbi-button ' + style,
 			'aria-label': label.format(guest.name),
 			'click': ui.createHandlerFn(this, handler, guest),
-			'disabled': this.writable ? null : true
+			'disabled': (this.writable || always) ? null : true
 		}, [ text ]);
 	},
 
@@ -356,12 +412,62 @@ return view.extend({
 
 	openRemove(guest) {
 		this.openDialog(_('Remove %s?').format(guest.name), [
+			guest.online ? E('p', {}, [ E('strong', {}, [ _('%s is online at the moment.').format(guest.name) ]) ]) : '',
 			E('p', {}, [ _('New logins fail immediately. A device that is already online can stay connected until its session ends.') ])
 		], _('Remove'), 'cbi-button-negative', () => checked(callRemoveGuest(guest.name)).then(() => {
 			ui.hideModal();
 
 			return this.refresh();
 		}));
+	},
+
+	openConnections(guest) {
+		return checked(callGetConnections(guest.name))
+			.then(result => ui.showModal([ _('Connections of %s').format(guest.name) ], [
+				this.renderConnections(result.connections),
+				E('p', {}, [ E('small', {}, [ _('Kept for 30 days at most, and only until the router restarts.') ]) ]),
+				E('div', { 'class': 'right' }, [
+					E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Close') ])
+				])
+			], 'cbi-modal', 'peaphole-connections'))
+			.catch(e => ui.addNotification(null, E('p', {}, [ e.message ]), 'error'));
+	},
+
+	renderConnections(connections) {
+		const titles = [ _('From'), _('Until'), _('Device'), _('Access point'), _('Data') ];
+		const until = c => {
+			if (c.kind == 'login')
+				return [ _('Unknown, as the access point does not report it') ];
+
+			if (c.kind == 'refused')
+				return [ E('strong', {}, [ (c.reason == 'expired') ? _('Login refused: expired') : _('Login refused: wrong password') ]),
+					(c.count > 1) ? ' ' + _('(%d times)').format(c.count) : '' ];
+
+			return [
+				c.end ? formatDate(c.end) : E('strong', {}, [ _('Online') ]),
+				E('div', {}, [ E('small', {}, [ formatDuration((c.end || this.now()) - c.start) ]) ])
+			];
+		};
+
+		if (!connections.length)
+			return E('p', {}, [ E('em', {}, [ _('No connections since the router started.') ]) ]);
+
+		return E('div', { 'style': 'max-height: 60vh; overflow: auto' }, [ E('table', { 'class': 'table' }, [
+			E('tr', { 'class': 'tr table-titles' }, [ ...titles.map(title => E('th', { 'class': 'th' }, [ title ])) ]),
+			...connections.map(c => E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td', 'data-title': titles[0] }, [ formatDate(c.start) ]),
+				E('td', { 'class': 'td', 'data-title': titles[1] }, [ ...until(c) ]),
+				E('td', { 'class': 'td', 'data-title': titles[2] }, [
+					c.device_name || c.device || '–',
+					c.device_name ? E('div', {}, [ E('small', {}, [ c.device ]) ]) : ''
+				]),
+				E('td', { 'class': 'td', 'data-title': titles[3] }, [
+					c.network || c.ap,
+					c.network ? E('div', {}, [ E('small', {}, [ c.ap ]) ]) : ''
+				]),
+				E('td', { 'class': 'td', 'data-title': titles[4] }, [ (c.kind == 'session') ? '↓ %1024mB ↑ %1024mB'.format(c.downloaded, c.uploaded) : '–' ])
+			]))
+		]) ]);
 	},
 
 	openCard(guest) {

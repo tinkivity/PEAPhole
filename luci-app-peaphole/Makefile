@@ -3,7 +3,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-peaphole
-PKG_VERSION:=0.1.0
+PKG_VERSION:=0.2.0
 PKG_RELEASE:=1
 PKG_LICENSE:=Apache-2.0 CC-BY-4.0
 PKG_LICENSE_FILES:=root/usr/share/peaphole/words.LICENSE
@@ -21,6 +21,7 @@ LUCI_DEPENDS:= \
 	+freeradius3-mod-eap-peap \
 	+freeradius3-mod-expiration \
 	+freeradius3-mod-files \
+	+freeradius3-mod-linelog \
 	+freeradius3-mod-mschap
 
 define Package/luci-app-peaphole/conffiles

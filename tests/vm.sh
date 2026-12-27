@@ -7,7 +7,8 @@
 #   tests/vm.sh prepare        only downloads and prepares the disk images
 #   tests/vm.sh stop           stops it and deletes its disk
 # VM_NAME (default: test) and VM_PORT (default: 21000) tell machines apart that run at the same time.
-# VM_PORT is the web server, +1 SSH, +2 the guest server (UDP 1822), +3 another RADIUS server (UDP 1812).
+# VM_PORT is the web server, +1 SSH, +2 the guest server (UDP 1822), +3 another RADIUS server (UDP 1812),
+# +4 the reports of access points (UDP 1823).
 # VM_ARCH is x86_64 or aarch64 (default: like this computer).
 set -euo pipefail
 
@@ -18,7 +19,8 @@ ARCH=${VM_ARCH:-$(uname -m)}
 CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/peaphole-tests
 DIR=$(cd "$(dirname "$0")/.." && pwd)/build/vm/$NAME
 PACKAGES="openssl-util freeradius3-default freeradius3-mod-eap freeradius3-mod-eap-peap
-	freeradius3-mod-eap-mschapv2 freeradius3-mod-mschap freeradius3-mod-files freeradius3-mod-expiration"
+	freeradius3-mod-eap-mschapv2 freeradius3-mod-mschap freeradius3-mod-files freeradius3-mod-expiration
+	freeradius3-mod-linelog"
 
 case $ARCH in
 	x86_64)
@@ -77,7 +79,7 @@ boot() { # DISK
 	"${machine[@]}" -smp 2 -m 256 -display none -monitor none -serial "file:$DIR/console.log" \
 		-daemonize -pidfile "$DIR/pid" \
 		-drive "file=$1,if=none,id=disk" -device virtio-blk-pci,drive=disk \
-		-netdev "user,id=lan,net=192.168.1.0/24,hostfwd=tcp:127.0.0.1:$PORT-192.168.1.1:80,hostfwd=tcp:127.0.0.1:$((PORT + 1))-192.168.1.1:22,hostfwd=udp:127.0.0.1:$((PORT + 2))-192.168.1.1:1822,hostfwd=udp:127.0.0.1:$((PORT + 3))-192.168.1.1:1812" \
+		-netdev "user,id=lan,net=192.168.1.0/24,hostfwd=tcp:127.0.0.1:$PORT-192.168.1.1:80,hostfwd=tcp:127.0.0.1:$((PORT + 1))-192.168.1.1:22,hostfwd=udp:127.0.0.1:$((PORT + 2))-192.168.1.1:1822,hostfwd=udp:127.0.0.1:$((PORT + 3))-192.168.1.1:1812,hostfwd=udp:127.0.0.1:$((PORT + 4))-192.168.1.1:1823" \
 		-device virtio-net-pci,netdev=lan,romfile= \
 		-netdev user,id=wan -device virtio-net-pci,netdev=wan,romfile=
 

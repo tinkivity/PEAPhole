@@ -2,5 +2,5 @@
 {% for (let guest in guests): %}
 
 {{ guest.name }} Cleartext-Password := {{ quote(guest.password) }}, Expiration := '{{ guest.expires }}'
-	Session-Timeout := {{ settings.session_hours * 3600 }}
+	Session-Timeout := {{ settings.session_hours * 3600 }}, Class := 0x{{ hexenc(guest_key(guest)) }}
 {% endfor %}

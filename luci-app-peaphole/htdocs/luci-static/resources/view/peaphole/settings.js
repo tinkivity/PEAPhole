@@ -10,7 +10,7 @@ const callSetSettings = rpc.declare({
 });
 
 const TEXTS = [ 'ssid', 'listen_addr', 'cert', 'key', 'ca' ];
-const NUMBERS = [ 'listen_port', 'default_days', 'max_days', 'session_hours', 'retention_days' ];
+const NUMBERS = [ 'listen_port', 'acct_port', 'default_days', 'max_days', 'session_hours', 'retention_days' ];
 
 // The same rule as is_secret() in the backend. Not a regular expression, as that would confuse the
 // scanner for translations
@@ -74,8 +74,16 @@ return view.extend({
 		o.datatype = 'port';
 		o.rmempty = false;
 
-		s = map.section(form.TableSection, 'aps', _('Access points'),
-			_('Set the same address, port and shared secret in the settings of the access point, under "WPA Enterprise" and "RADIUS".'));
+		o = s.option(form.Value, 'acct_port', _('Accounting port'),
+			_('UDP. Access points report here who is connected.'));
+		o.datatype = 'port';
+		o.rmempty = false;
+
+		s = map.section(form.TableSection, 'aps', _('Access points'), [
+			_('Set the same address, port and shared secret in the settings of the access point, under "WPA Enterprise" and "RADIUS".'),
+			' ',
+			_('To see who is online, also set the accounting server there: the same address and shared secret, and the accounting port.')
+		].join(''));
 		s.anonymous = true;
 		s.addremove = true;
 		s.addbtntitle = _('Add access point');

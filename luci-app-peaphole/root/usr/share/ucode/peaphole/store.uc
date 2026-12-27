@@ -11,6 +11,7 @@ const GUESTS = 'peaphole_guests';
 const TEXTS = [ 'ssid', 'listen_addr', 'cert', 'key', 'ca' ];
 const NUMBERS = {
 	listen_port: 1822,
+	acct_port: 1823,
 	default_days: 7,
 	max_days: 90,
 	session_hours: 8,
@@ -111,6 +112,7 @@ export function load_guests() {
 		seen[section.name] = true;
 		push(guests, {
 			name: section.name,
+			id: is_id(section.id) ? section.id : '',
 			password: section.password,
 			expires,
 			note: is_note(note) ? note : ''
@@ -142,6 +144,9 @@ export function save_guest(guest) {
 	uci.set(GUESTS, id, 'name', guest.name);
 	uci.set(GUESTS, id, 'password', guest.password);
 	uci.set(GUESTS, id, 'expires', `${guest.expires}`);
+
+	if (guest.id !== '')
+		uci.set(GUESTS, id, 'id', guest.id);
 
 	if (guest.note !== '')
 		uci.set(GUESTS, id, 'note', guest.note);
