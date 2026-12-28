@@ -30,6 +30,10 @@ jobs:
       - run: shellcheck -e SC2016 tests/*.sh luci-app-peaphole/root/etc/uci-defaults/80_peaphole luci-app-peaphole/root/etc/hotplug.d/ntp/80-peaphole
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gettext
       - run: tests/check-translations.sh
+      - name: The download link in the README has the version of the package
+        run: |
+          version=$(sed -n 's/^PKG_VERSION:=//p' luci-app-peaphole/Makefile)
+          grep -F "/v$version/luci-app-peaphole-$version-r1.apk" README.md
 
   package:
     runs-on: ubuntu-24.04
