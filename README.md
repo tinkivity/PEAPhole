@@ -37,7 +37,7 @@ Run on the router, which needs a connection to the internet:
 
 ```sh
 cd /tmp
-wget -O peaphole.apk https://github.com/tinkivity/PEAPhole/releases/download/v0.2.0/luci-app-peaphole-0.2.0-r1.apk
+wget -O peaphole.apk https://github.com/tinkivity/PEAPhole/releases/download/v0.3.0/luci-app-peaphole-0.3.0-r1.apk
 apk update
 apk add --allow-untrusted ./peaphole.apk
 ```
@@ -62,7 +62,8 @@ Log out of LuCI and log in again. The app then appears under **Services → PEAP
 until you switch the guest server on.
 
 FreeRADIUS brings a service of its own, `radiusd`, which PEAPhole does not use. If you do not use it
-either, you can switch it off: `/etc/init.d/radiusd disable; /etc/init.d/radiusd stop`
+either, you can switch it off: `/etc/init.d/radiusd disable; /etc/init.d/radiusd stop`. With only the modules that
+PEAPhole needs, it cannot start, and the system log reports a crash loop. This does not affect PEAPhole.
 
 ## Setup
 
@@ -254,23 +255,33 @@ Without the line with `write`, the login can see the list, but no passwords, and
 
 - **The certificate check matters.** MSCHAPv2 is weak by itself. Somebody who imitates your network can
   attack the password of a guest who taps "Trust" without comparing the certificate with the card.
-- **Removing a guest disconnects their devices.** On this router, this always works. Other access points must
-  allow it, see option B. PEAPhole tells you if one did not confirm it. The device can then stay until its session
-  ends, after 8 hours by default. The access point must support the RADIUS attribute `Session-Timeout`.
+- **Removing a guest disconnects their devices.** If this router is the access point, nothing has to be set up.
+  Other access points must allow it, see option B. PEAPhole tells you if one did not confirm it. The device can
+  then stay until its session ends, after 8 hours by default. The access point must support the RADIUS attribute
+  `Session-Timeout`.
+- **Some access points remember the keys of a device,** for fast roaming (802.11r, OKC or "PMK caching"). A removed
+  guest could then come back without a login. PEAPhole deletes the keys on this router, and disconnects the device
+  again within five minutes if another access point reports it. To be safe, switch these functions off for the guest
+  network of other access points.
 - **Backups contain passwords.** `/etc/config/peaphole_guests` has the passwords of the guests in clear
-  text, and `/etc/config/peaphole` the shared secrets. Both are part of every backup of the router.
+  text, and `/etc/config/peaphole` the shared secrets. Both are part of every backup of the router, and so is the
+  private key in `/etc/peaphole/`. Somebody who has it can imitate your guest Wi-Fi. If a backup gets into the wrong
+  hands, create a new CA and a new certificate, not only a new certificate of the same CA.
 - **The clock matters.** End dates only work if the time of the router is right. The page shows whether
-  it is synchronized.
+  it is synchronized. Most routers do not know the time after a power cut, until they reach a time server. In between,
+  an expired guest could log in. PEAPhole disconnects them as soon as it has the right time and the access point
+  reports them.
 - **The history and the log contain personal data.** Administrators can see when guests were online, and
   with which device. Tell your guests, as the law may require it. Hosts see only whether a guest is online,
   and when they were last seen.
-- **Uninstalling deletes the guests and settings.** Your certificates in `/etc/peaphole/` stay.
+- **Uninstalling deletes the guests and settings,** as they contain passwords. To keep them, copy
+  `/etc/config/peaphole` and `/etc/config/peaphole_guests` first. Your certificates in `/etc/peaphole/` stay.
 
 ## Changing the configuration by hand
 
 Everything is stored in `/etc/config/peaphole` and `/etc/config/peaphole_guests`. After a change, run
-`/etc/init.d/peaphole reload`. If the new configuration does not work, the server keeps running with the
-previous one, and the command shows the reason.
+`/etc/init.d/peaphole reload` or OpenWrt's `reload_config`. If the new configuration does not work, the server keeps running with the
+previous one, and the system log and the settings page show the reason.
 
 ## Development
 
@@ -286,8 +297,9 @@ tests/run.sh                   # all tests, on several virtual machines at once
 tests/run.sh roles.Roles ui    # only some
 ```
 
-To publish a version, set `PKG_VERSION`, describe it in `CHANGELOG.md` and push a tag such as `v0.2.0`.
-GitHub Actions then builds and tests the package, and creates the release if everything passes.
+To publish a version, set `PKG_VERSION`, change the download link above, create the screenshots again
+(`SCREENSHOTS=1`, see `tests/ui/screenshots.spec.ts`), describe the version in `CHANGELOG.md` and push a tag such as
+`v0.3.0`. GitHub Actions then builds and tests the package, and creates the release if everything passes.
 
 To try it out, start a machine and copy the app to it:
 

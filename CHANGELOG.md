@@ -7,6 +7,7 @@ The lines of a paragraph are not wrapped, as GitHub would show the line breaks i
 - Removing a guest disconnects their devices. On the router itself, this works without any setting. Other access points must allow it (RFC 5176, "CoA" or "DAE"). An earlier end date takes effect immediately, too
 - Warnings when an access point uses a different shared secret, is not in the list, or when the Wi-Fi settings of the router do not match
 - PEAPhole generates the shared secret, and administrators can look at it
+- The settings page explains errors where you can see them, and "Reset" brings back the saved settings
 - One shared secret for all access points, instead of one for each
 - Access points can have names, such as "Office". The history of a guest shows them
 - A switch for "This router is an access point", so its address is not needed twice
@@ -14,6 +15,15 @@ The lines of a paragraph are not wrapped, as GitHub would show the line breaks i
 - New choices for the validity of a guest: 1 hour and 1 month
 - If settings are missing when you switch on the guest server, the message names them
 - The README helps if a phone cannot connect, and explains step by step how to set up the Wi-Fi network, on the router itself or on another access point
+
+Corrected after an audit of the whole code:
+
+- With a full storage, a change could delete all guests or settings. An error in one of the files could lock out all guests
+- Forged reports, or many refused logins, could block LuCI for minutes
+- Hosts no longer see addresses and paths in error messages
+- A guest server that was stopped by hand is no longer started again by the daily task or by a host
+- Changes by hand also take effect with OpenWrt's command `reload_config`
+- The dialog for the end date no longer suggests a date that shortens the access
 
 Settings of earlier versions are taken over. An access point with a different secret keeps it, until you let it use the shared one.
 
