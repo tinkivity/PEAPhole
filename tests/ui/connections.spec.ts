@@ -15,7 +15,7 @@ test('who is online, and the connections of a guest', async ({ baseURL, browser,
 	const connections = page.locator('.peaphole-connections');
 
 	await expect(row).toContainText('–');
-	await row.getByRole('button', { name: 'Show the connections of exampleguest' }).click();
+	await row.getByRole('button', { name: 'History: exampleguest' }).click();
 	await expect(connections).toContainText('No connections since the router started.');
 	await connections.getByRole('button', { name: 'Close' }).click();
 
@@ -23,13 +23,13 @@ test('who is online, and the connections of a guest', async ({ baseURL, browser,
 	report('STOP, user="exampleguest", session="1", seconds=4000, received=1000, sent=5_000_000');
 	report('START, user="exampleguest", session="2", device="<b>x</b>", radio="02-00-00-00-00-00:<i>Example</i>"');
 	report('START, user="exampleguest", session="3"');
-	const button = row.getByRole('button', { name: 'Show the card of exampleguest' });
+	const button = row.getByRole('button', { name: 'Card: exampleguest' });
 
 	await button.focus();
 	await expect(row).toContainText('Online with 2 devices', { timeout: 15_000 });
 	await expect(button).toBeFocused();
 
-	await row.getByRole('button', { name: 'Show the connections of exampleguest' }).click();
+	await row.getByRole('button', { name: 'History: exampleguest' }).click();
 	await expect(connections.locator('tr')).toHaveCount(4);
 	// Texts from devices are not HTML
 	await expect(connections).toContainText('<b>x</b>');
@@ -44,7 +44,7 @@ test('who is online, and the connections of a guest', async ({ baseURL, browser,
 	await page.keyboard.press('Escape');
 	await expect(connections).toBeHidden();
 
-	await row.getByRole('button', { name: 'Remove exampleguest' }).click();
+	await row.getByRole('button', { name: 'Remove: exampleguest' }).click();
 	await expect(page.locator('.modal')).toContainText('exampleguest is online at the moment.');
 	await page.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
 
@@ -54,7 +54,7 @@ test('who is online, and the connections of a guest', async ({ baseURL, browser,
 	const phoneErrors = await logIn(phone, HOST);
 
 	await expect(guestRow(phone, 'exampleguest')).toContainText('Online with 2 devices');
-	await expect(phone.getByRole('button', { name: /connections/ })).toHaveCount(0);
+	await expect(phone.getByRole('button', { name: /History/ })).toHaveCount(0);
 	expect(phoneErrors).toEqual([]);
 
 	report('ACCESS_POINT_OFF, session=None, device=None, radio=None');
@@ -68,8 +68,8 @@ test('a guest who cannot be disconnected', async ({ page }) => {
 	await page.locator('.peaphole-card').getByRole('button', { name: 'Close' }).click();
 	// Nothing answers there
 	report('START, user="exampleguest"');
-	await guestRow(page, 'exampleguest').getByRole('button', { name: 'Remove exampleguest' }).click();
-	await page.locator('.modal').getByRole('button', { name: 'Remove' }).click();
+	await guestRow(page, 'exampleguest').getByRole('button', { name: 'Remove: exampleguest' }).click();
+	await page.locator('.modal').getByRole('button', { name: 'Remove', exact: true }).click();
 
 	const dialog = page.locator('.modal');
 
@@ -100,7 +100,7 @@ test('the connections fit on a phone', async ({ baseURL, browser }) => {
 	await addGuest(page, 'exampleguest', '1 week');
 	await page.locator('.peaphole-card').getByRole('button', { name: 'Close' }).click();
 	report('START, user="exampleguest"');
-	await guestRow(page, 'exampleguest').getByRole('button', { name: 'Show the connections of exampleguest' }).click();
+	await guestRow(page, 'exampleguest').getByRole('button', { name: 'History: exampleguest' }).click();
 
 	const dialog = page.locator('.peaphole-connections');
 

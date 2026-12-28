@@ -3,14 +3,15 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-peaphole
-PKG_VERSION:=0.2.0
+PKG_VERSION:=0.3.0
 PKG_RELEASE:=1
+PKG_MAINTAINER:=tinkivity <https://github.com/tinkivity>
 PKG_LICENSE:=Apache-2.0 CC-BY-4.0
 PKG_LICENSE_FILES:=root/usr/share/peaphole/words.LICENSE
 
 LUCI_TITLE:=Temporary guest accounts for Wi-Fi with 802.1X
 LUCI_URL:=https://github.com/tinkivity/PEAPhole
-LUCI_MAINTAINER:=tinkivity <https://github.com/tinkivity>
+LUCI_MAINTAINER:=$(PKG_MAINTAINER)
 LUCI_PKGARCH:=all
 LUCI_DEPENDS:= \
 	+luci-base \

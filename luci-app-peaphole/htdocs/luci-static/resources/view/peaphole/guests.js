@@ -4,7 +4,7 @@
 'require poll';
 'require rpc';
 'require ui';
-'require peaphole.problems as problems';
+'require peaphole.common as common';
 
 const callListGuests = rpc.declare({ object: 'luci.peaphole', method: 'list_guests', reject: true });
 const callGetStatus = rpc.declare({ object: 'luci.peaphole', method: 'get_status', reject: true });
@@ -29,6 +29,7 @@ const callGetConnections = rpc.declare({
 const HOUR = 3600;
 const DAY = 24 * HOUR;
 const REFRESH_SECONDS = 10;
+const PROBLEMS_SECONDS = 30;
 const CERTIFICATE_WARNING_DAYS = 60;
 
 const CARD_STYLE = `
@@ -62,28 +63,21 @@ function errorText(result) {
 		return _('This guest does not exist anymore.');
 	case 'disabled':
 		return _('The guest server is switched off.');
+	case 'stopped':
+		return _('The guest server is stopped. An administrator can start it.');
+	case 'invalid_settings':
 	case 'cert_invalid':
-		return _('Nothing was changed. There is a problem with the server certificate: %s').format(result.message);
 	case 'check_failed':
-		return _('Nothing was changed. FreeRADIUS does not accept the configuration: %s').format(result.message);
 	case 'start_failed':
-		return _('Nothing was changed. The guest server did not start: %s').format(result.message);
+		return _('Nothing was changed. The guest server did not accept the change. An administrator finds the reason in the system log.');
 	case 'save_failed':
 		return _('Nothing was changed. The router could not save the change.');
 	default:
-		return _('Unexpected error: %s').format(result.message ?? result.error);
+		return common.errorText(result);
 	}
 }
 
-// Turns an error in the answer into an exception with a text for the page
-function checked(promise) {
-	return promise.then(result => {
-		if (result.error)
-			throw new Error(errorText(result));
-
-		return result;
-	});
-}
+const checked = promise => common.checked(promise, errorText);
 
 function formatDate(seconds) {
 	return new Date(seconds * 1000).toLocaleString(undefined, {
@@ -155,7 +149,7 @@ return view.extend({
 			this.isAdministrator = !!menu?.children?.admin?.children?.services?.children?.peaphole?.children?.settings?.satisfied;
 
 			return Promise.all([
-				callListGuests(), callGetStatus(), this.isAdministrator ? problems.load() : [], menu
+				checked(callListGuests()), checked(callGetStatus()), this.isAdministrator ? common.loadProblems() : [], menu
 			]);
 		});
 	},
@@ -166,7 +160,10 @@ return view.extend({
 		this.needsLogout = !menu?.children?.admin?.children?.logout?.satisfied;
 		this.content = E('div', { 'id': 'peaphole-guests' });
 		this.show(list, status, found);
-		poll.add(() => this.refreshOnline(), REFRESH_SECONDS);
+		poll.add(() => this.refreshList().catch(() => {}), REFRESH_SECONDS);
+
+		if (this.isAdministrator)
+			poll.add(() => this.refreshProblems().catch(() => {}), PROBLEMS_SECONDS);
 
 		return this.content;
 	},
@@ -176,14 +173,39 @@ return view.extend({
 	},
 
 	// Changes only what differs, as somebody may be using a button or reading a dialog
-	refreshOnline() {
-		return callListGuests().then(list => {
-			for (const { name, online, last_seen } of list.guests ?? []) {
-				const row = this.rows[name];
+	refreshList() {
+		return checked(callListGuests()).then(list => {
+			let differs = list.guests.length != Object.keys(this.rows).length;
+
+			for (const guest of list.guests) {
+				const row = this.rows[guest.name];
+
+				if (!row || row.guest.expires != guest.expires || row.guest.note != guest.note) {
+					differs = true;
+					continue;
+				}
 
 				// The buttons use the same object
-				if (row)
-					dom.content(row.cell, [ ...this.onlineContent(Object.assign(row.guest, { online, last_seen })) ]);
+				Object.assign(row.guest, guest);
+				dom.content(row.connection, [ ...this.onlineContent(row.guest) ]);
+				dom.content(row.status, [ this.statusText(row.guest.expires) ]);
+			}
+
+			// Somebody else has changed the list, or it was changed in another window
+			const busy = document.body.classList.contains('modal-overlay-active') || this.content.contains(document.activeElement);
+
+			return (differs && !busy) ? this.refresh() : null;
+		});
+	},
+
+	refreshProblems() {
+		return common.loadProblems().then(found => {
+			const next = common.renderProblems(found);
+
+			// Screen readers would read them again
+			if (next.textContent != this.problems.textContent) {
+				this.problems.replaceWith(next);
+				this.problems = next;
 			}
 		});
 	},
@@ -202,9 +224,9 @@ return view.extend({
 			E('div', { 'class': 'cbi-map-descr' },
 				[ _('Every guest logs in to the guest Wi-Fi with a user name and password of their own.') ]),
 			this.renderWarnings(status),
-			problems.render(found),
+			this.problems = common.renderProblems(found),
 			E('div', { 'class': 'cbi-section' }, [
-				this.renderGuests(list.guests ?? []),
+				this.renderGuests(list.guests),
 				E('div', { 'class': 'cbi-section-create' }, [
 					E('button', {
 						'class': 'btn cbi-button cbi-button-add important',
@@ -233,15 +255,19 @@ return view.extend({
 			warnings.push(_('The guest server is not running. Guests cannot log in.'));
 
 		if (status.enabled && !status.ssid)
-			warnings.push(_('The cards do not show the name of the Wi-Fi network yet. An administrator can set it under "Settings".'));
+			warnings.push(status.router_is_ap
+				? _('The cards do not show the name of the Wi-Fi network yet. It appears as soon as one Wi-Fi network of this router uses the guest server. If there are several, an administrator can choose one under "Settings".')
+				: _('The cards do not show the name of the Wi-Fi network yet. An administrator can enter it under "Settings".'));
 
 		if (status.enabled && status.check === false)
-			warnings.push(_('The saved configuration cannot be used: %s').format(status.message));
+			warnings.push(_('The saved configuration cannot be used. If the guest server is running, it still uses the previous one.'));
 
 		if (daysLeft != null && daysLeft <= 0)
 			warnings.push(_('The server certificate has expired. Devices may refuse to log in.'));
+		else if (daysLeft != null && daysLeft < 1)
+			warnings.push(_('The server certificate expires on %s.').format(formatDate(status.cert.not_after)));
 		else if (daysLeft != null && daysLeft < CERTIFICATE_WARNING_DAYS)
-			warnings.push(_('The server certificate expires in %d days.').format(daysLeft));
+			warnings.push(N_(Math.floor(daysLeft), 'The server certificate expires in %d day.', 'The server certificate expires in %d days.').format(daysLeft));
 
 		return E('div', {}, [ ...warnings.map(text => E('div', { 'class': 'alert-message warning' }, [ text ])) ]);
 	},
@@ -267,7 +293,8 @@ return view.extend({
 	renderGuests(guests) {
 		const titles = [ _('Name'), _('Valid until'), _('Status'), _('Connection'), '' ];
 
-		this.rows = {};
+		// Without a prototype, as a guest can have a name like "constructor"
+		this.rows = Object.create(null);
 
 		if (!guests.length)
 			return E('p', {}, [ E('em', {}, [ _('There are no guests yet.') ]) ]);
@@ -279,9 +306,10 @@ return view.extend({
 	},
 
 	renderGuest(guest, titles) {
-		const cell = E('td', { 'class': 'td', 'data-title': titles[3] }, [ ...this.onlineContent(guest) ]);
+		const status = E('td', { 'class': 'td', 'data-title': titles[2] }, [ this.statusText(guest.expires) ]);
+		const connection = E('td', { 'class': 'td', 'data-title': titles[3] }, [ ...this.onlineContent(guest) ]);
 
-		this.rows[guest.name] = { guest, cell };
+		this.rows[guest.name] = { guest, status, connection };
 
 		return E('tr', { 'class': 'tr' }, [
 			E('td', { 'class': 'td', 'data-title': titles[0] }, [
@@ -289,33 +317,35 @@ return view.extend({
 				guest.note ? E('div', {}, [ E('small', {}, [ guest.note ]) ]) : ''
 			]),
 			E('td', { 'class': 'td', 'data-title': titles[1] }, [ formatDate(guest.expires) ]),
-			E('td', { 'class': 'td', 'data-title': titles[2] }, [ this.statusText(guest.expires) ]),
-			cell,
+			status,
+			connection,
 			E('td', { 'class': 'td cbi-section-actions' }, [ E('div', {}, [
 				...(this.isAdministrator ? [
-					this.renderAction(_('History'), _('Show the connections of %s'), 'cbi-button-action', 'openConnections', guest, true),
+					this.renderAction(_('History'), 'cbi-button-action', 'openConnections', guest, true),
 					' '
 				] : []),
-				this.renderAction(_('Card'), _('Show the card of %s'), 'cbi-button-action', 'openCard', guest),
+				this.renderAction(_('Card'), 'cbi-button-action', 'openCard', guest),
 				' ',
-				this.renderAction(_('Extend'), _('Change the end date of %s'), 'cbi-button-edit', 'openExtend', guest),
+				this.renderAction(_('Extend'), 'cbi-button-edit', 'openExtend', guest),
 				' ',
-				this.renderAction(_('Remove'), _('Remove %s'), 'cbi-button-remove', 'openRemove', guest)
+				this.renderAction(_('Remove'), 'cbi-button-remove', 'openRemove', guest)
 			]) ])
 		]);
 	},
 
 	onlineContent(guest) {
 		if (guest.online)
-			return [ E('strong', {}, [ (guest.online == 1) ? _('Online') : _('Online with %d devices').format(guest.online) ]) ];
+			return [ E('strong', {}, [
+				(guest.online == 1) ? _('Online') : N_(guest.online, 'Online with %d device', 'Online with %d devices').format(guest.online)
+			]) ];
 
 		return [ guest.last_seen ? _('Last seen %s').format(formatDate(guest.last_seen)) : '–' ];
 	},
 
-	renderAction(text, label, style, handler, guest, always) {
+	renderAction(text, style, handler, guest, always) {
 		return E('button', {
 			'class': 'btn cbi-button ' + style,
-			'aria-label': label.format(guest.name),
+			'aria-label': '%s: %s'.format(text, guest.name),
 			'click': ui.createHandlerFn(this, handler, guest),
 			'disabled': (this.writable || always) ? null : true
 		}, [ text ]);
@@ -367,7 +397,7 @@ return view.extend({
 			.filter(([ seconds ]) => seconds <= status.max_days * DAY);
 
 		if (!presets.some(([ seconds ]) => seconds == preset))
-			presets.push([ preset, _('%d days').format(status.default_days) ]);
+			presets.push([ preset, N_(status.default_days, '%d day', '%d days').format(status.default_days) ]);
 
 		presets.sort((a, b) => a[0] - b[0]);
 
@@ -411,11 +441,19 @@ return view.extend({
 
 	openExtend(guest) {
 		const now = this.now();
-		const date = dateInput('peaphole-date', this.status, now, this.status.default_days);
+		const days = Math.max(this.status.default_days, (guest.expires - now) / DAY);
+		const date = dateInput('peaphole-date', this.status, now, days);
+		const earlier = E('p', { 'role': 'status' });
+
+		date.addEventListener('input', () => {
+			dom.content(earlier, [ endOfDay(date.value) < guest.expires
+				? _('This ends the access earlier. Devices that are online are disconnected, and can log in again until the new end.') : '' ]);
+		});
 
 		this.openDialog(_('Change the end date of %s').format(guest.name), [
 			E('p', {}, [ _('Now valid until %s. The password stays the same.').format(formatDate(guest.expires)) ]),
-			field('peaphole-date', _('New last day'), date)
+			field('peaphole-date', _('New last day'), date),
+			earlier
 		], _('Save'), 'cbi-button-save', async () => {
 			const expires = readDate(date, this.status, this.now());
 
@@ -478,7 +516,7 @@ return view.extend({
 
 			if (c.kind == 'refused')
 				return [ E('strong', {}, [ (c.reason == 'expired') ? _('Login refused: expired') : _('Login refused: wrong password') ]),
-					(c.count > 1) ? ' ' + _('(%d times)').format(c.count) : '' ];
+					(c.count > 1) ? ' ' + N_(c.count, '(%d time)', '(%d times)').format(c.count) : '' ];
 
 			return [
 				c.end ? formatDate(c.end) : E('strong', {}, [ _('Online') ]),

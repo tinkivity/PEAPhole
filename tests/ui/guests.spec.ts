@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { HOST, addGuest, guestRow, logIn, logInToGuests, openPhone, resetRouter } from './helpers.ts';
+import { HOST, ROOT, addGuest, guestRow, logIn, logInToGuests, openGuests, openPhone, resetRouter } from './helpers.ts';
 
 test.beforeEach(({ page }) => resetRouter(page));
 
@@ -24,22 +24,22 @@ test('a guest from adding to removing', async ({ page }) => {
 	await expect(row).toContainText('<b>Example</b> note');
 	expect(await page.content()).not.toContain(password);
 
-	await row.getByRole('button', { name: 'Show the card of exampleguest' }).click();
+	await row.getByRole('button', { name: 'Card: exampleguest' }).click();
 	await expect(card.locator('.peaphole-login').nth(1)).toHaveText(password);
 	await card.getByRole('button', { name: 'Close' }).click();
 
-	await row.getByRole('button', { name: 'Change the end date of exampleguest' }).click();
+	await row.getByRole('button', { name: 'Extend: exampleguest' }).click();
 	await page.getByLabel('New last day').fill(new Date().toLocaleDateString('sv', { timeZone: 'Europe/Berlin' }));
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(row).toContainText('Expires today');
 	await expect(row).toContainText('11:59 PM');
 
-	await row.getByRole('button', { name: 'Remove exampleguest' }).click();
+	await row.getByRole('button', { name: 'Remove: exampleguest' }).click();
 	await expect(page.locator('.modal')).toContainText('cannot log in again');
 	await page.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
 	await expect(row).toBeVisible();
-	await row.getByRole('button', { name: 'Remove exampleguest' }).click();
-	await page.locator('.modal').getByRole('button', { name: 'Remove' }).click();
+	await row.getByRole('button', { name: 'Remove: exampleguest' }).click();
+	await page.locator('.modal').getByRole('button', { name: 'Remove', exact: true }).click();
 	await expect(row).toHaveCount(0);
 	expect(errors).toEqual([]);
 });
@@ -83,6 +83,72 @@ test('the choices for the validity', async ({ page }) => {
 	}
 });
 
+test('extending does not suggest an earlier date', async ({ page }) => {
+	const errors = await logInToGuests(page);
+
+	await addGuest(page, 'exampleguest', '1 month');
+	await page.locator('.peaphole-card').getByRole('button', { name: 'Close' }).click();
+	await guestRow(page, 'exampleguest').getByRole('button', { name: 'Extend: exampleguest' }).click();
+
+	const date = page.getByLabel('New last day');
+	const day = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('sv', { timeZone: 'Europe/Berlin' });
+	const hint = page.locator('.modal').getByRole('status');
+
+	await expect(date).toHaveValue(day(30));
+	await expect(hint).toBeEmpty();
+	await date.fill(day(2));
+	await expect(hint).toContainText('ends the access earlier');
+	await date.fill(day(40));
+	await expect(hint).toBeEmpty();
+	expect(errors).toEqual([]);
+});
+
+test('an open page follows changes', async ({ context, page }) => {
+	// It waits for the page to refresh by itself
+	test.setTimeout(60_000);
+	await page.clock.install();
+
+	const errors = await logInToGuests(page);
+
+	// Names that JavaScript objects have already
+	for (const name of [ 'constructor', '__proto__' ]) {
+		await addGuest(page, name, '1 hour');
+		await page.locator('.peaphole-card').getByRole('button', { name: 'Close' }).click();
+	}
+
+	await page.locator('h2').click();
+
+	const other = await context.newPage();
+
+	await openGuests(other);
+	await addGuest(other, 'another', '1 day');
+	await expect(guestRow(page, 'another')).toBeVisible({ timeout: 15_000 });
+	await other.close();
+
+	await expect(guestRow(page, 'constructor')).toContainText(/Active|Expires today/);
+	await page.clock.fastForward('01:00:05');
+	await expect(guestRow(page, 'constructor')).toContainText('Expired', { timeout: 15_000 });
+	await expect(guestRow(page, 'another')).toContainText(/Active|Expires today/);
+	expect(errors).toEqual([]);
+});
+
+test('an error of the router is not shown as an empty list', async ({ page }) => {
+	await page.route('**/ubus/**', async route => {
+		const response = await route.fetch();
+		const body = await response.json();
+
+		for (const answer of [ body ].flat())
+			if (answer.result?.[1]?.guests)
+				answer.result[1] = { error: 'internal', message: 'Cannot get the lock' };
+
+		await route.fulfill({ response, json: body });
+	});
+	await logIn(page, ROOT);
+	await page.goto('/cgi-bin/luci/admin/services/peaphole/guests');
+	await expect(page.getByText('An administrator finds the reason in the system log.').first()).toBeVisible();
+	await expect(page.getByText('There are no guests yet.')).toHaveCount(0);
+});
+
 test('the printed page contains only the card', async ({ page }) => {
 	await logInToGuests(page);
 	await addGuest(page, 'printed', '1 day');
@@ -115,8 +181,8 @@ test('a host sees only the guests, on a phone', async ({ baseURL, browser }) => 
 		expect(box && box.x >= 0 && box.x + box.width <= width, await button.innerText()).toBe(true);
 	}
 
-	await guestRow(page, 'host.guest').getByRole('button', { name: 'Remove host.guest' }).click();
-	await page.locator('.modal').getByRole('button', { name: 'Remove' }).click();
+	await guestRow(page, 'host.guest').getByRole('button', { name: 'Remove: host.guest' }).click();
+	await page.locator('.modal').getByRole('button', { name: 'Remove', exact: true }).click();
 	await expect(guestRow(page, 'host.guest')).toHaveCount(0);
 	expect(errors).toEqual([]);
 

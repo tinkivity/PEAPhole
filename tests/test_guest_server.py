@@ -1,10 +1,13 @@
 """Acceptance tests 2 to 8: logins at the guest server, with UCI files written by hand."""
 
+import os
+import socket
+import struct
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-from router import HERE, OTHER_PORT, SECRET, SERVER, RouterTest, login, ssh, ubus, write_file
+from router import GUEST_PORT, HERE, OTHER_PORT, SECRET, SERVER, RouterTest, login, ssh, ubus, write_file
 
 PASSWORD = "acid-acorn-acre-acts-afar"
 
@@ -91,6 +94,24 @@ sed -i '1i other Cleartext-Password := "other-password"' /etc/freeradius3/mods-c
     def test_wrong_shared_secret(self):
         result = login(self.certs, "exampleguest", PASSWORD, secret="Another-Secret-0123456")
         self.assertFalse(result.accepted)
+
+    def test_request_without_authenticator(self):
+        """Without a Message-Authenticator, answers could be forged (CVE-2024-3596)"""
+        attributes = b"\x01\x0eexampleguest"
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            udp.settimeout(3)
+            udp.sendto(struct.pack("!BBH", 1, 1, 20 + len(attributes)) + os.urandom(16) + attributes, ("127.0.0.1", GUEST_PORT))
+            with self.assertRaises(TimeoutError):
+                udp.recv(4096)
+
+    def test_security_settings(self):
+        """What a login cannot show"""
+        text = ssh("cat /var/run/peaphole/active/radiusd.conf")
+        self.assertEqual(text.count("\nclient "), text.count("require_message_authenticator = yes"))
+        self.assertGreater(text.count("\nclient "), 0)
+        self.assertRegex(text, r"cache \{\s+enable = no\s+\}")
+        self.assertIn('tls_min_version = "1.2"', text)
+        self.assertIn('tls_max_version = "1.2"', text)
 
     def test_invalid_entries_are_left_out(self):
         accounts = ssh("cat /var/run/peaphole/active/accounts")

@@ -6,6 +6,7 @@ import * as v from 'peaphole.validate';
 import * as a from 'peaphole.access_points';
 import { make_request, read_answer } from 'peaphole.disconnect';
 import { make_password } from 'peaphole.api';
+import { find_errors, quote } from 'peaphole.server';
 import * as s from 'peaphole.sessions';
 
 let failed = 0;
@@ -43,6 +44,15 @@ check_all('is_address', v.is_address, [ '192.0.2.1', '0.0.0.0', '::', '2001:db8:
 check_all('is_subnet', v.is_subnet, [ '192.0.2.1', '192.0.2.0/24', '192.0.2.1/32', '2001:db8::/64', '2001:db8::1/128' ],
 	[ '192.0.2.0/0', '192.0.2.0/33', '192.0.2.0/', '192.0.2.0/24/1', '192.0.2.0/-1', '2001:db8::/129', '/24', '192.0.2.0/2\n4' ]);
 
+for (let address, expected in {
+	'192.0.2.1': '192.0.2.1', '192.0.2.77/24': '192.0.2.0/24', '192.0.2.77/25': '192.0.2.0/25', '192.0.2.200/25': '192.0.2.128/25',
+	'192.0.2.1/32': '192.0.2.1', '2001:DB8:0::1': '2001:db8::1', '2001:db8:ffff::1/33': '2001:db8:8000::/33', '2001:db8::1/128': '2001:db8::1',
+	'router': 'router', '192.0.2.1/33': '192.0.2.1/33', '': ''
+})
+	check(`address ${address}`, v.normalize_address(address), expected);
+
+check('address of another type', v.normalize_address(null), null);
+
 check_all('is_secret', v.is_secret, [ '0123456789abcdef', '!#%&()*+,-./:;<=>?@[]^_{|}~' ],
 	[ '0123456789abcde', '0123456789 abcdef', '0123456789abcdef"', "0123456789abcdef'", '0123456789abcdef\\',
 	  '0123456789abcdef`', '${raddbdir}0123456789', '0123456789abcdef\n', '0123456789abcdefä',
@@ -78,6 +88,8 @@ for (let bad in [
 	{ enabled: 1 }, { enabled: 'true' }, { secret: '' }, { secret: 'short' }, { secret: null }, { router_is_ap: 1 }, { router_name: 'a\nb' },
 	{ ssid: LONG + 'x' }, { ssid: 'a\nb' }, { ssid: null },
 	{ listen_addr: '' }, { listen_addr: 'router' }, { listen_port: 0 }, { listen_port: 65536 }, { listen_port: '1822' },
+	{ listen_addr: '0.0.0.0', router_is_ap: true }, { listen_addr: '::', router_is_ap: true },
+	{ aps: [ { ...ap, address: '0.0.0.0' } ] }, { aps: [ { ...ap, address: '::/1' } ] },
 	{ disconnect_port: 0 }, { acct_port: 0 }, { acct_port: 1822 }, { acct_port: '1823' },
 	{ cert: '' }, { key: 'b' }, { ca: '/c d' }, { default_days: 91 }, { default_days: 0 }, { max_days: 366 },
 	{ session_hours: 25 }, { session_hours: 0.5 }, { retention_days: -1 },
@@ -92,6 +104,13 @@ for (let bad in [
 
 check('all missing settings are named', v.check_settings({ ...settings, secret: '', cert: '', key: '', ca: '', aps: [] })?.message,
 	'To switch on the guest server, also fill in: Shared secret, Access points, Certificate, Private key, CA certificate');
+
+check('listen on all addresses, without this router', v.check_settings({ ...settings, listen_addr: '0.0.0.0' }), null);
+check('missing fields', sprintf('%J', v.check_settings({ ...settings, key: '', ca: '' }).fields), sprintf('%J', [ 'key', 'ca' ]));
+check('reason', v.check_settings({ ...settings, acct_port: 1822 }).reason, 'same_port');
+
+check('quote', quote("a'b\\c"), "'a\\'b\\\\c'");
+check('errors without secrets', find_errors("x : Info: y\nx : Error: bad secret0123456789\nx : Error: worse\n", [ 'secret0123456789' ]), 'bad *** worse');
 
 const seen = {};
 
@@ -132,7 +151,9 @@ check('good network', kinds({}), '');
 check('wrong secret of the network', kinds({ auth_secret: '/etc/peaphole/server.pem' }), 'wifi_secret');
 check('wrong port of the network', kinds({ auth_port: '1812' }), 'wifi_port');
 check('network without accounting', kinds({ acct_server: '' }), 'wifi_accounting');
-check('network with another server', kinds({ auth_server: '192.0.2.9' }), '');
+check('no network with this server', kinds({ auth_server: '192.0.2.9' }), 'wifi_none');
+check('another network with another server', join(' ', map(a.check_networks(automatic, [ network, { ...network, ssid: 'B', auth_server: '192.0.2.9' } ]), p => p.kind)), '');
+check('no network yet', length(a.check_networks(automatic, [])), 0);
 check('chosen network with another server', kinds({ ssid: 'Example Guest', auth_server: '192.0.2.9' }, some), 'wifi_server');
 check('chosen network does not exist', kinds({}, some), 'wifi_missing');
 
@@ -151,7 +172,7 @@ check('unknown access point of another server', found([ line(9000, strange('198.
 check('message in a user name', found([ line(9000, `Login incorrect: [${wrong('192.0.2.7')}]`), line(9000, `Login incorrect: [x\nradiusd[12]: ${wrong('192.0.2.7')}]`) ]), '');
 check('many unknown access points', length(a.check_log(some, map([ 1, 2, 3, 4, 5, 6, 7, 8 ], i => line(9000, strange(`198.51.100.${i}`, 1822))), {}, 10000)), 5);
 
-// An answer from tests/router.py is checked in test_access_points.py. Here only broken ones
+// Genuine answers are in test_access_points.py. Here are only broken ones
 const request = make_request(7, { device: 'b2:db:78:11:fe:76', id: '53' }, settings.secret, 1800000000);
 
 for (let answer in [ '', 'x', substr(request.packet, 0, 20), request.packet, chr(41) + chr(7) + chr(0) + chr(20) + substr(request.packet, 4, 16) ])
@@ -179,14 +200,14 @@ function event(time, type, more) {
 function play(events, now, hours) {
 	const data = s.empty();
 
-	s.apply_events(data, join('\n', events) + '\n', guests);
-	s.clean(data, guests, hours ?? 8, now);
+	s.apply_events(data, join('\n', events) + '\n', guests, hours ?? 8);
+	s.clean(data, guests, hours ?? 8, now, true);
 
 	return data;
 }
 
 function check_state(what, data, guest, online, last_seen) {
-	check(what, sprintf('%J', s.summary(data, guest)), sprintf('%J', { online, last_seen }));
+	check(what, sprintf('%J', s.summarize(data)[s.guest_key(guest)] ?? s.NEVER_SEEN), sprintf('%J', { online, last_seen }));
 }
 
 const start = event(NOW, 'Start');
@@ -213,7 +234,7 @@ check_state('silent, after the session', play([ start ], NOW + 8 * 3600 + 901), 
 
 // ... and came back
 data = play([ start, update ], NOW + 2000);
-s.apply_events(data, event(NOW + 2100, 'Interim-Update', { seconds: '2100' }), guests);
+s.apply_events(data, event(NOW + 2100, 'Interim-Update', { seconds: '2100' }), guests, 8);
 check_state('back after silence', data, anna, 1, NOW + 2100);
 check('back after silence, same connection', length(data.connections), 1);
 
@@ -278,6 +299,103 @@ check('connections per guest', length(filter(list, c => c.kind == 'session')), 1
 check('refused logins per guest', length(filter(list, c => c.kind == 'refused')), 20);
 check('the newest are kept', list[0].start, NOW + 149);
 check('too old', length(play([ start, event(NOW + 1, 'Stop') ], NOW + 31 * 86400).connections), 0);
+
+// Network names
+for (let text, expected in {
+	'02-00-00-00-00-00:Cafe:Guest': 'Cafe:Guest', '020000000000:B: x': 'B: x', '0200.0000.0000:a:b:c': 'a:b:c', '02:00:00:00:00:00:1': '1',
+	'02-00-00-00-00-00': '', 'Cafe:Guest': '', '': ''
+})
+	check(`network of ${text}`, play([ event(NOW, 'Start', { radio: text }) ], NOW).connections[0].network, expected);
+
+// Whom to disconnect
+function possible(data, now) {
+	const found = s.possible_connections(data, anna, 8, now);
+
+	return join(' ', sort(map(found.connections, c => c.ap))) + (found.incomplete ? ' and more' : '');
+}
+
+const login = event(NOW, 'Access-Accept');
+const elsewhere = { ap: '192.0.2.11', id: 'S2' };
+
+check('online', possible(play([ login, start ], NOW + 5), NOW + 5), '192.0.2.10');
+check('only a login', possible(play([ login ], NOW + 5), NOW + 5), '192.0.2.10');
+check('a login after the session', possible(play([ login ], NOW + 8 * 3600), NOW + 8 * 3600), '');
+check('ended', possible(play([ login, start, event(NOW + 60, 'Stop') ], NOW + 70), NOW + 70), '');
+check('silent', possible(play([ start, update ], NOW + 2000), NOW + 2000), '192.0.2.10');
+check('silent, after the session', possible(play([ start, update ], NOW + 300 + 8 * 3600), NOW + 300 + 8 * 3600), '');
+check('silent, then a restart', possible(play([ start, update, event(NOW + 3000, 'Accounting-On') ], NOW + 3000), NOW + 3000), '');
+check('second access point without reports', possible(play([ login, start, event(NOW + 9, 'Access-Accept', elsewhere) ], NOW + 9), NOW + 9), '192.0.2.10 192.0.2.11');
+check('second access point, the first one ended', possible(play([ login, start, event(NOW + 9, 'Access-Accept', elsewhere), event(NOW + 10, 'Stop') ], NOW + 10), NOW + 10), '192.0.2.11');
+
+data = play([ start, update ], NOW + 2000);
+s.apply_events(data, event(NOW + 3000, 'Accounting-On'), guests, 8);
+check('silent, then a restart later', possible(data, NOW + 3000), '');
+
+many = [ start ];
+
+for (let i = 0; i < 100; i++)
+	push(many, event(NOW + i, 'Access-Accept', { device: '02-00-00-00-00-02' }));
+
+check('repeated logins are one connection', length(play(many, NOW + 100).connections), 2);
+
+for (let i = 0; i < 150; i++)
+	push(many, event(NOW + 100 + i, 'Access-Accept', { device: sprintf('%012x', i) }), event(NOW + 100 + i, 'Stop', { id: `X${i}` }));
+
+data = play(many, NOW + 300);
+check('the history does not push out who is online', length(s.possible_connections(data, anna, 8, NOW + 300).connections), 152);
+check('sorted', join(' ', map(data.connections, c => c.seen)), join(' ', sort(map(data.connections, c => c.seen), (a, b) => a - b)));
+
+for (let i = 0; i < 100; i++)
+	push(many, event(NOW + 300 + i, 'Access-Accept', { device: sprintf('%012x', 1000 + i) }));
+
+check('too many devices are noticed', s.possible_connections(play(many, NOW + 400), anna, 8, NOW + 400).incomplete, true);
+check('nothing is changed without need', s.clean(play([ start ], NOW), guests, 8, NOW, false), false);
+
+// Connections that must not exist
+const ended = [ { ...anna, expires: NOW + 1000 }, { ...other, expires: NOW + 1000 } ];
+const unwanted = (data, now) => join(' ', map(s.take_unwanted(data, ended, 8, now), c => c.device));
+const gone = { guest: { name: 'exampleguest', id: '00' }, user: 'exampleguest' };
+
+data = play([ start, event(NOW + 900, 'Interim-Update') ], NOW + 1100);
+check('usual end', unwanted(data, NOW + 1100), '');
+s.apply_events(data, event(NOW + 1200, 'Interim-Update'), guests, 8);
+check('online after the end', unwanted(data, NOW + 1200), 'b2:db:78:11:fe:76');
+check('is asked only once', unwanted(data, NOW + 1210), '');
+s.apply_events(data, event(NOW + 1500, 'Interim-Update'), guests, 8);
+check('is asked again after an update', unwanted(data, NOW + 1500), 'b2:db:78:11:fe:76');
+data = play([ event(NOW, 'Start', gone), event(NOW + 5, 'Interim-Update', gone) ], NOW + 5);
+check('a removed guest', unwanted(data, NOW + 5), 'b2:db:78:11:fe:76');
+check('a removed guest, once', unwanted(data, NOW + 5), '');
+check('a removed guest who left', unwanted(play([ event(NOW, 'Start', gone), event(NOW + 5, 'Stop', gone) ], NOW + 5), NOW + 5), '');
+
+// The router starts with the clock three days back, and gets the time later
+const LATE = 3 * 86400;
+
+data = s.empty();
+let fix = s.adjust_clock(data, NOW - LATE, NOW - LATE + 60);
+s.apply_events(data, event(NOW - LATE + 50, 'Start'), guests, 8, fix);
+s.clean(data, guests, 8, NOW - LATE + 60, true);
+fix = s.adjust_clock(data, NOW, NOW + 90);
+s.apply_events(data, event(NOW - LATE + 70, 'Start', { id: 'S2', device: '02-00-00-00-00-02' }), guests, 8, fix);
+s.clean(data, guests, 8, NOW + 90, true);
+check('times after the clock was set', join(' ', map(data.connections, c => c.start - NOW)), '50 70');
+check_state('online after the clock was set', data, anna, 2, NOW + 70);
+fix = s.adjust_clock(data, NOW + 3, NOW + 100);
+check('the clock only drifts', data.connections[0].start, NOW + 50);
+check('time before the start', fix(5), NOW + 3);
+
+// Somebody sends as much as possible. Without an index, this takes minutes
+many = [];
+
+for (let i = 0; i < 1500; i++)
+	push(many, event(NOW + i, i % 3 ? 'Start' : 'Access-Reject', { id: `S${i}`, device: sprintf('%012x', i), class: i % 3 ? null : '', user: 'exampleguest' }));
+
+const before = clock(true);
+play(many, NOW + 1500);
+const seconds = clock(true)[0] - before[0];
+
+check(`1500 lines in ${seconds} seconds`, seconds < 12, true);
+printf('1500 lines: %d s\n', seconds);
 
 print(failed ? `${failed} checks failed\n` : 'All unit checks passed\n');
 exit(failed ? 1 : 0);

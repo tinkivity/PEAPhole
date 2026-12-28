@@ -7,6 +7,7 @@ import { connect } from 'ubus';
 import { md5 } from 'digest';
 import * as socket from 'socket';
 import { find_access_point } from 'peaphole.access_points';
+import { clean_text } from 'peaphole.sessions';
 
 const DISCONNECT_REQUEST = 40;
 const DISCONNECT_ACK = 41;
@@ -195,6 +196,17 @@ function disconnect_remote(settings, connections) {
 	return failed;
 }
 
+// The Wi-Fi service may remember the keys of a device, which then comes back without a login. It cannot
+// answer here, as it runs as another user
+function forget_keys(name) {
+	const unix = socket.create(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_CLOEXEC | socket.SOCK_NONBLOCK);
+
+	if (unix?.connect(`/var/run/hostapd/${substr(name, length('hostapd.'))}`))
+		unix.send('PMKSA_FLUSH');
+
+	unix?.close();
+}
+
 // Returns the connections that still exist
 function disconnect_local(connections) {
 	if (!length(connections))
@@ -206,8 +218,9 @@ function disconnect_local(connections) {
 	for (let name in ubus?.list() ?? []) {
 		const ssid = index(name, 'hostapd.') == 0 ? ubus.call(name, 'get_status')?.ssid : null;
 
+		// In the same form as in the reports
 		if (ssid != null)
-			radios[name] = ssid;
+			radios[name] = clean_text(hexenc(ssid));
 	}
 
 	// Without the Wi-Fi service, nothing is known
@@ -215,18 +228,34 @@ function disconnect_local(connections) {
 		return connections;
 
 	// The device may also use another network of this router, which is not the guests' one
-	const find = connection => filter(keys(radios), name =>
-		(connection.network === '' || radios[name] === connection.network) &&
-		ubus.call(name, 'get_clients')?.clients?.[connection.device]?.authorized);
-
-	for (let connection in connections)
-		for (let name in find(connection))
-			ubus.call(name, 'del_client', { addr: connection.device, reason: REASON, deauth: true, ban_time: 0 });
-
+	const used = connection => filter(keys(radios), name =>
+		connection.network === '' || radios[name] === connection.network);
+	const get_client = (name, connection) => ubus.call(name, 'get_clients')?.clients?.[connection.device];
+	const flushed = {};
 	let left = connections;
 
 	for (let waited = 0; waited < TIMEOUT; waited += POLL) {
-		left = filter(left, connection => length(find(connection)));
+		left = filter(left, connection => {
+			let exists = false;
+
+			for (let name in used(connection)) {
+				if (!flushed[name]) {
+					forget_keys(name);
+					flushed[name] = true;
+				}
+
+				const client = get_client(name, connection);
+
+				// At first also one that is still about to log in
+				if (!client || (waited && !client.authorized))
+					continue;
+
+				ubus.call(name, 'del_client', { addr: connection.device, reason: REASON, deauth: true, ban_time: 0 });
+				exists = true;
+			}
+
+			return exists;
+		});
 
 		if (!length(left))
 			break;
@@ -238,7 +267,7 @@ function disconnect_local(connections) {
 }
 
 export function disconnect(settings, connections) {
-	const is_local = connection => settings.router_is_ap && connection.ap === settings.listen_addr;
+	const is_local = connection => find_access_point(settings, connection.ap)?.router;
 
 	return [
 		...disconnect_local(filter(connections, is_local)),

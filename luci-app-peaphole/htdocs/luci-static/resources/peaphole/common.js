@@ -16,6 +16,8 @@ function textOf(problem) {
 	const time = new Date(problem.time * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 
 	switch (problem.kind) {
+	case 'config':
+		return _('The saved configuration cannot be used: %s').format(problem.message);
 	case 'secret':
 		return _('Access point %s uses a different shared secret, so guests cannot log in there. Last seen at %s.').format(nameOf(problem), time);
 	case 'unknown':
@@ -28,6 +30,8 @@ function textOf(problem) {
 		return _('The Wi-Fi network "%s" of this router uses a different RADIUS authentication secret. Guests cannot log in. Copy the shared secret from "Settings" to it.').format(problem.network);
 	case 'wifi_accounting':
 		return _('The Wi-Fi network "%s" of this router does not report who is online. Check its RADIUS accounting server, port and secret.').format(problem.network);
+	case 'wifi_none':
+		return _('No Wi-Fi network of this router uses the guest server. In the settings of the guest network, enter the listen address as RADIUS authentication server and RADIUS accounting server.');
 	case 'wifi_missing':
 		return _('The cards show the network name "%s", but this router has no such network with WPA Enterprise.').format(problem.network);
 	default:
@@ -35,12 +39,31 @@ function textOf(problem) {
 	}
 }
 
+// Turns an error in the answer into an exception with a text for the page
+function checked(promise, errorText) {
+	return promise.then(result => {
+		if (result.error)
+			throw new Error(errorText(result));
+
+		return result;
+	});
+}
+
 return baseclass.extend({
-	load() {
-		return callGetProblems().then(result => result.problems ?? []);
+	checked,
+
+	// For errors that both pages treat in the same way
+	errorText(result) {
+		return (result.error == 'internal')
+			? _('Something went wrong. An administrator finds the reason in the system log.')
+			: _('Unexpected error: %s').format(result.message ?? result.error);
 	},
 
-	render(problems) {
+	loadProblems() {
+		return checked(callGetProblems(), this.errorText).then(result => result.problems);
+	},
+
+	renderProblems(problems) {
 		return E('div', { 'class': 'peaphole-problems' }, [
 			...problems.map(problem => E('div', { 'class': 'alert-message warning' }, [ textOf(problem) ]))
 		]);

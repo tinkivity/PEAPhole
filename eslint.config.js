@@ -1,4 +1,4 @@
-const luci = [ 'baseclass', 'problems', 'view', 'dom', 'form', 'poll', 'rpc', 'ui', 'E', 'L', '_' ];
+const luci = [ 'baseclass', 'common', 'view', 'dom', 'form', 'poll', 'rpc', 'ui', 'E', 'L', '_', 'N_' ];
 const browser = [ 'window', 'document', 'crypto' ];
 
 export default [
@@ -29,6 +29,15 @@ export default [
 				message: 'Pass attributes and a list of children to E()'
 			}, {
 				selector: 'CallExpression[callee.property.name="showModal"]:not([arguments.0.type="ArrayExpression"])',
+				message: 'Pass the title as a list, or it is inserted as HTML'
+			}, {
+				selector: 'CallExpression[callee.property.name="showModal"]:not([arguments.1.type="ArrayExpression"])',
+				message: 'Pass the content as a list, or it is inserted as HTML'
+			}, {
+				selector: 'CallExpression[callee.object.name="dom"][callee.property.name=/^(content|append)$/]:not([arguments.1.type="ArrayExpression"])',
+				message: 'Pass the content as a list, or it is inserted as HTML'
+			}, {
+				selector: 'CallExpression[callee.property.name="addNotification"]:not([arguments.0.type="Literal"][arguments.0.value=null]):not([arguments.0.type="ArrayExpression"])',
 				message: 'Pass the title as a list, or it is inserted as HTML'
 			} ],
 			'prefer-const': [ 'error', { destructuring: 'all' } ]

@@ -1,6 +1,7 @@
 """Unit tests, and acceptance tests 9, 11, 12 and 13: the ubus methods."""
 
 import json
+import textwrap
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -87,6 +88,38 @@ class Guests(Backend):
         for card in cards:
             self.assertAccepted(login(self.certs, card["name"], card["password"]))
 
+    def test_12_many_writers(self):
+        """Processes that start in the same moment. Without the lock, some guests are lost"""
+        names = [f"guest{number}" for number in range(6)]
+        code = f"import * as api from 'peaphole.api'; exit(api.add_guest(ARGV[0], {self.in_days(1)}, '').card ? 0 : 1);"
+        write_file("/tmp/add.uc", code)
+        ssh(f"for name in {' '.join(names)}; do ucode /tmp/add.uc $name & done; wait")
+        self.assertEqual(guest_names(), names)
+        accounts = ssh("cat /var/run/peaphole/active/accounts")
+        for name in names:
+            self.assertIn(f"\n{name} ", accounts)
+
+    def test_remove_the_first_of_three(self):
+        """UCI then gives new names to the other sections"""
+        for name in ["a", "b", "c"]:
+            self.add(name)
+        self.assertTrue(ubus("remove_guest", name="a")["ok"])
+        self.assertEqual(guest_names(), ["b", "c"])
+
+    def test_the_same_name_twice(self):
+        """Only after a change by hand. Removing the guest must not make the other entry valid"""
+        self.add("exampleguest")
+        ssh("""cat >> /etc/config/peaphole_guests; /etc/init.d/peaphole reload""", textwrap.dedent(f"""
+            config guest
+            	option name 'exampleguest'
+            	option password 'acid-acorn-acre'
+            	option expires '{self.in_days(1)}'
+            """))
+        self.assertTrue(ubus("remove_guest", name="exampleguest")["ok"])
+        ssh("/etc/init.d/peaphole reload")
+        self.assertEqual(guest_names(), [])
+        self.assertRejected(login(self.certs, "exampleguest", "acid-acorn-acre"))
+
     def test_13_no_secrets_in_logs(self):
         card = self.add("exampleguest")
         ssh("(while [ ! -e /tmp/stop ]; do cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '; done) > /tmp/ps.log 2>&1 &")
@@ -121,6 +154,10 @@ class Failures(Backend):
         before = snapshot()
         for changes, code, field in [
             ({"cert": "/etc/peaphole/missing.pem"}, "cert_invalid", "cert"),
+            # Reading it would never end
+            ({"cert": "/dev/zero"}, "cert_invalid", "cert"),
+            ({"key": "/dev/zero"}, "cert_invalid", "key"),
+            ({"ca": "/etc/peaphole"}, "cert_invalid", "ca"),
             ({"cert": "/etc/peaphole/server.key"}, "cert_invalid", "cert"),
             ({"key": "/etc/peaphole/renewed.key"}, "check_failed", None),
             ({"ca": "/etc/peaphole/other-ca.pem"}, "cert_invalid", "ca"),
@@ -160,6 +197,57 @@ class Failures(Backend):
         self.add("another")
         self.assertEqual(guest_names(), ["another", "exampleguest"])
 
+    def test_full_storage(self):
+        """UCI reports success then, but leaves an empty file"""
+        for name in ["exampleguest", "another"]:
+            self.add(name)
+        before = ssh(f"sha256sum {FILES}")
+        ssh("""mkdir /tmp/full; mount -t tmpfs -o size=128k tmpfs /tmp/full; cp -p /etc/config/* /tmp/full/
+            mount --bind /tmp/full /etc/config; dd if=/dev/zero of=/etc/config/.fill bs=1k 2>/dev/null || true""")
+        try:
+            self.assertError(ubus("add_guest", name="third", expires=self.in_days(1), note="x" * 800), "save_failed")
+            self.assertError(ubus("remove_guest", name="another"), "save_failed")
+            self.assertError(self.settings(session_hours=4), "save_failed")
+            self.assertEqual(ssh(f"sha256sum {FILES}"), before)
+            self.assertEqual(ssh("ls -A /etc/config | grep new || true"), "")
+        finally:
+            ssh("umount /etc/config; umount /tmp/full; rmdir /tmp/full")
+        self.assertEqual(guest_names(), ["another", "exampleguest"])
+
+    def test_error_in_a_file(self):
+        """An unfinished line must not look like an empty file, which would lock out everybody"""
+        card = self.add("exampleguest")
+        for config in ["peaphole_guests", "peaphole"]:
+            with self.subTest(config=config):
+                ssh(f"cp -p /etc/config/{config} /tmp/saved; echo \"config guest 'x\" >> /etc/config/{config}; ! /etc/init.d/peaphole reload")
+                try:
+                    self.assertAccepted(login(self.certs, card["name"], card["password"]))
+                    self.assertEqual(ubus("list_guests")["error"], "internal")
+                    self.assertEqual(ubus("add_guest", name="another", expires=self.in_days(1))["error"], "internal")
+                    problem = ubus("get_problems")["problems"][0]
+                    self.assertEqual(problem["kind"], "config")
+                    self.assertIn(f"/etc/config/{config}", problem["message"])
+                finally:
+                    ssh(f"cp -p /tmp/saved /etc/config/{config}; /etc/init.d/peaphole reload")
+                self.assertEqual(ubus("get_problems"), {"problems": []})
+                self.assertEqual(guest_names(), ["exampleguest"])
+
+    def test_change_guests_while_the_certificate_is_broken(self):
+        card = self.add("exampleguest")
+        self.add("another")
+        ssh("cp /etc/peaphole/renewed.key /etc/peaphole/server.key")
+        try:
+            self.assertTrue(ubus("remove_guest", name="exampleguest")["ok"])
+            self.assertRejected(login(self.certs, card["name"], card["password"]))
+            self.assertEqual(self.add("third")["cert_name"], "radius.example.org")
+            # The administrator sees the reason, and hosts do not
+            ssh("! /etc/init.d/peaphole reload")
+            self.assertEqual(ubus("get_problems")["problems"][0]["kind"], "config")
+            self.assertNotIn("message", ubus("get_status"))
+        finally:
+            self.certs.install()
+        ssh("/etc/init.d/peaphole reload")
+
     def test_missing_settings_file(self):
         ssh("rm /etc/config/peaphole; /etc/init.d/peaphole reload")
         self.assertFalse(ubus("get_status")["enabled"])
@@ -168,13 +256,12 @@ class Failures(Backend):
 
     def test_change_while_the_server_restarts(self):
         for _ in range(3):
-            ssh("kill -9 $(ubus call service list '{\"name\":\"peaphole\"}' | "
-                "jsonfilter -e '@.peaphole.instances.guests.pid')")
             # procd starts it again after five seconds
-            time.sleep(4.8)
             started = time.time()
-            ssh("/etc/init.d/peaphole reload")
-            self.assertLess(time.time() - started, 8)
+            found = ssh("kill -9 $(ubus call service list '{\"name\":\"peaphole\"}' | jsonfilter -e '@.peaphole.instances.guests.pid'); "
+                        "sleep 1; /etc/init.d/peaphole running || echo stopped; /etc/init.d/peaphole reload")
+            self.assertEqual(found.strip(), "stopped")
+            self.assertLess(time.time() - started, 9)
             self.assertTrue(ubus("get_status")["running"])
 
 
@@ -285,9 +372,49 @@ class Service(Backend):
         status = ubus("get_status")
         self.assertTrue(status["running"])
         self.assertFalse(status["check"])
-        self.assertIn("session", status["message"])
+        self.assertIn("session", ubus("get_problems")["problems"][0]["message"])
         ssh("uci set peaphole.main.session_hours=8; uci commit peaphole; /etc/init.d/peaphole reload")
         self.assertTrue(ubus("get_status")["check"])
+        self.assertEqual(ubus("get_problems"), {"problems": []})
+
+    def wait_for(self, message, test, seconds=20):
+        end = time.time() + seconds
+        while not test():
+            self.assertLess(time.time(), end, message)
+            time.sleep(0.5)
+
+    def test_reload_config(self):
+        """OpenWrt's usual way to apply changes by hand"""
+        ssh("reload_config; sleep 2")
+        for changes, wanted in [("listen_port=1899", ":1899 "), ("enabled=0", None), ("enabled=1", ":1899 "), ("listen_port=1822", ":1822 ")]:
+            with self.subTest(changes=changes):
+                ssh(f"uci set peaphole.main.{changes}; uci commit peaphole; reload_config")
+                self.wait_for(changes, lambda: wanted in ssh("netstat -lnu") if wanted else not ubus("get_status")["running"])
+
+    def test_stopped_by_hand(self):
+        """The daily task and hosts do not start it again"""
+        self.add("exampleguest")
+        ssh("/etc/init.d/peaphole stop; /usr/libexec/peaphole maintain")
+        self.assertFalse(ubus("get_status")["running"])
+        self.assertError(ubus("add_guest", name="another", expires=self.in_days(1)), "stopped")
+        self.assertTrue(ubus("remove_guest", name="exampleguest")["ok"])
+        self.assertEqual(guest_names(), [])
+        self.assertNotIn(":1822 ", ssh("netstat -lnu"))
+        ssh("/etc/init.d/peaphole start")
+        self.assertTrue(ubus("get_status")["running"])
+
+    def test_addresses_in_another_notation(self):
+        self.assertEqual(self.settings(aps=[{"address": "192.168.1.77/24"}, {"address": "2001:DB8:0::1"}]), {"ok": True})
+        self.assertEqual([ap["address"] for ap in ubus("get_settings")["settings"]["aps"]], ["192.168.1.0/24", "2001:db8::1"])
+        self.assertEqual(self.settings(aps=[{"address": "2001:DB8:0::1"}, {"address": "2001:db8::1"}])["reason"], "duplicate")
+        self.assertEqual(self.settings(aps=[{"address": "0.0.0.0"}])["reason"], "any_address")
+
+    def test_crontab_without_line_break(self):
+        with open(f"{ROOT}/luci-app-peaphole/root/etc/uci-defaults/80_peaphole", encoding="utf-8") as file:
+            write_file("/tmp/80_peaphole", file.read())
+        found = ssh("""cp /etc/crontabs/root /tmp/crontab; printf '0 5 * * * /bin/true' > /etc/crontabs/root
+            sh /tmp/80_peaphole; cat /etc/crontabs/root; cp /tmp/crontab /etc/crontabs/root""")
+        self.assertEqual(found.splitlines(), ["0 5 * * * /bin/true", "17 4 * * * /usr/libexec/peaphole maintain"])
 
     def test_clock(self):
         script = "/etc/hotplug.d/ntp/80-peaphole"

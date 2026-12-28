@@ -3,8 +3,9 @@
 'use strict';
 
 import { cursor } from 'uci';
-import { access, chmod, open } from 'fs';
-import { is_id, is_name, is_note, is_password, to_number } from 'peaphole.validate';
+import { access, chmod, open, readfile, rename, unlink } from 'fs';
+import { RUN, log } from 'peaphole.common';
+import { is_id, is_name, is_note, is_password, normalize_address, to_number } from 'peaphole.validate';
 
 const SETTINGS = 'peaphole';
 const GUESTS = 'peaphole_guests';
@@ -27,15 +28,62 @@ function open_uci() {
 		if (!access(`/etc/config/${config}`))
 			open(`/etc/config/${config}`, 'w', 0600)?.close();
 
-	return cursor('/etc/config', '/var/run/peaphole/uci');
+	return cursor('/etc/config', `${RUN}/uci`);
+}
+
+// A file with an error in it must not look like an empty one, or everybody would be locked out
+function open_config(config) {
+	const uci = open_uci();
+
+	if (!uci.load(config))
+		die(`Cannot read /etc/config/${config}: ${uci.error()}`);
+
+	return uci;
+}
+
+// The sections in their order. UCI may give new names to sections without a name
+function read_values(uci, config) {
+	const sections = [];
+
+	uci.foreach(config, null, section => {
+		push(sections, map(filter(sort(keys(section)), name => !(name in [ '.name', '.index' ])),
+			name => [ name, section[name] ]));
+	});
+
+	return sprintf('%J', sections);
+}
+
+function write_back(config, text) {
+	const path = `/etc/config/${config}`, copy = `/etc/config/.${config}.new`;
+	const file = open(copy, 'w', 0600);
+	const written = file?.write(text) == length(text);
+
+	if (file?.close() && written && rename(copy, path))
+		return;
+
+	unlink(copy);
+	log('err', `Cannot restore ${path}`);
 }
 
 function commit(uci, config) {
-	if (chmod(`/etc/config/${config}`, 0600) && uci.commit(config) == true)
+	const path = `/etc/config/${config}`;
+	const old = readfile(path) ?? '';
+	const wanted = read_values(uci, config);
+
+	if (!chmod(path, 0600) || uci.commit(config) != true) {
+		// Or the change could take effect together with a later one
+		uci.revert(config);
+		return false;
+	}
+
+	// UCI does not notice if the storage is full, and then leaves an empty file
+	const stored = open_uci();
+
+	if (stored.load(config) && read_values(stored, config) === wanted)
 		return true;
 
-	// Or the change could take effect together with a later one
-	uci.revert(config);
+	write_back(config, old);
+	log('err', `Cannot write ${path}. Is the storage full?`);
 
 	return false;
 }
@@ -60,12 +108,14 @@ function convert_old(settings, main) {
 }
 
 export function load_settings() {
-	const uci = open_uci();
+	const uci = open_config(SETTINGS);
 	const main = uci.get_all(SETTINGS, 'main') ?? {};
 	const settings = { enabled: main.enabled === '1', router_is_ap: main.router_is_ap === '1', aps: [] };
 
 	for (let name in TEXTS)
 		settings[name] = main[name] ?? '';
+
+	settings.listen_addr = normalize_address(settings.listen_addr);
 
 	// Text that is not a number stays as it is, and is refused later
 	for (let name, preset in NUMBERS)
@@ -75,7 +125,7 @@ export function load_settings() {
 		push(settings.aps, {
 			id: section['.name'],
 			name: section.name ?? '',
-			address: section.address ?? '',
+			address: normalize_address(section.address ?? ''),
 			// Only if it differs from the shared secret of all others
 			secret: section.secret ?? ''
 		});
@@ -87,10 +137,9 @@ export function load_settings() {
 };
 
 export function save_settings(settings) {
-	const uci = open_uci();
+	const uci = open_config(SETTINGS);
 	const keep = {};
 
-	uci.load(SETTINGS);
 	uci.set(SETTINGS, 'main', 'peaphole');
 
 	for (let name in [ 'enabled', 'router_is_ap' ])
@@ -137,10 +186,10 @@ export function load_networks() {
 		push(networks, {
 			ssid: section.ssid,
 			// "server", "port" and "key" are older names that still work
-			auth_server: first(section.auth_server ?? section.server),
+			auth_server: normalize_address(first(section.auth_server ?? section.server)),
 			auth_port: first(section.auth_port ?? section.port ?? '1812'),
 			auth_secret: first(section.auth_secret ?? section.key),
-			acct_server: first(section.acct_server),
+			acct_server: normalize_address(first(section.acct_server)),
 			acct_port: first(section.acct_port ?? '1813'),
 			acct_secret: first(section.acct_secret)
 		});
@@ -155,7 +204,7 @@ export function load_guests() {
 	const seen = {};
 	let invalid = 0;
 
-	open_uci().foreach(GUESTS, 'guest', section => {
+	open_config(GUESTS).foreach(GUESTS, 'guest', section => {
 		const expires = to_number(section.expires);
 		const note = section.note ?? '';
 
@@ -177,21 +226,24 @@ export function load_guests() {
 	return { guests, invalid };
 };
 
-function find_section(uci, name) {
-	let id;
+// The sections of these guests. A name can be there twice after a change by hand
+function find_sections(uci, names) {
+	const found = [];
 
 	uci.foreach(GUESTS, 'guest', section => {
-		if (section.name === name)
-			id ??= section['.name'];
+		if (section.name in names)
+			push(found, section);
 	});
 
-	return id;
+	return found;
 }
 
 // Adds a guest, or changes the one with the same name
 export function save_guest(guest) {
-	const uci = open_uci();
-	const id = find_section(uci, guest.name) ?? uci.add(GUESTS, 'guest');
+	const uci = open_config(GUESTS);
+	const found = find_sections(uci, [ guest.name ]);
+	const used = filter(found, section => section.password === guest.password)[0] ?? found[0];
+	const id = used?.['.name'] ?? uci.add(GUESTS, 'guest');
 
 	if (!id)
 		return false;
@@ -200,24 +252,22 @@ export function save_guest(guest) {
 	uci.set(GUESTS, id, 'password', guest.password);
 	uci.set(GUESTS, id, 'expires', `${guest.expires}`);
 
-	if (guest.id !== '')
-		uci.set(GUESTS, id, 'id', guest.id);
+	// An empty value deletes the option
+	uci.set(GUESTS, id, 'id', guest.id);
+	uci.set(GUESTS, id, 'note', guest.note);
 
-	if (guest.note !== '')
-		uci.set(GUESTS, id, 'note', guest.note);
+	for (let section in found)
+		if (section['.name'] !== id)
+			uci.delete(GUESTS, section['.name']);
 
 	return commit(uci, GUESTS);
 };
 
 export function delete_guests(names) {
-	const uci = open_uci();
+	const uci = open_config(GUESTS);
 
-	for (let name in names) {
-		const id = find_section(uci, name);
-
-		if (id)
-			uci.delete(GUESTS, id);
-	}
+	for (let section in find_sections(uci, names))
+		uci.delete(GUESTS, section['.name']);
 
 	return commit(uci, GUESTS);
 };

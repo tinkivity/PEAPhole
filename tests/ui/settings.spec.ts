@@ -129,6 +129,45 @@ test('a new secret', async ({ page }) => {
 	await expect(secret).toHaveValue(second);
 });
 
+test('access points while another field has an error', async ({ page }) => {
+	const errors = await logInToSettings(page);
+	const rows = page.locator('.cbi-section-table-row');
+	const add = page.getByRole('button', { name: 'Add access point' });
+	const message = page.locator('.alert-message').filter({ hasText: 'Address or subnet' });
+
+	// A second row only after the first one is filled in, which is explained
+	await add.click();
+	await expect(rows).toHaveCount(2);
+	await expect(message).toHaveCount(0);
+	await add.click();
+	await expect(message).toBeInViewport();
+	await expect(rows).toHaveCount(2);
+
+	// Delete works all the same
+	await rows.first().getByRole('button', { name: 'Delete' }).click();
+	await expect(rows).toHaveCount(1);
+	await rows.first().locator('input[type=text]').nth(1).fill('192.0.2.12');
+	await saveSettings(page);
+	await expect(rows).toHaveCount(1);
+	await expect(page.locator('input[value="192.0.2.12"]')).toBeVisible();
+	expect(errors).toEqual([]);
+});
+
+test('errors are visible, and reset brings back the saved settings', async ({ page }) => {
+	await logInToSettings(page);
+
+	const secret = page.locator('#cbi-json-main-secret input');
+
+	await secret.fill('short');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.locator('.alert-message').filter({ hasText: 'Shared secret' })).toBeInViewport();
+	await page.locator('.cbi-section-table-row').first().getByRole('button', { name: 'Delete' }).click();
+	await expect(page.locator('.cbi-section-table-row')).toHaveCount(0);
+	await Promise.all([ page.waitForEvent('load'), page.getByRole('button', { name: 'Reset' }).click() ]);
+	await expect(secret).toHaveValue('Example-Secret-0123456789');
+	await expect(page.locator('.cbi-section-table-row')).toHaveCount(1);
+});
+
 test('switching the server off is shown to hosts', async ({ page }) => {
 	await logInToSettings(page);
 

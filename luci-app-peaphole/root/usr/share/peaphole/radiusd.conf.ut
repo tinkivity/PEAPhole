@@ -4,8 +4,8 @@
 name = peaphole
 prefix = /usr
 localstatedir = /var
-logdir = /var/run/peaphole
-run_dir = /var/run/peaphole
+logdir = {{ RUN }}
+run_dir = {{ RUN }}
 libdir = /usr/lib/freeradius3
 pidfile = ${run_dir}/radiusd.pid
 
@@ -47,9 +47,9 @@ modules {
 		max_sessions = 1024
 
 		tls-config guests {
-			certificate_file = {{ quote(settings.cert) }}
-			private_key_file = {{ quote(settings.key) }}
-			ca_file = {{ quote(settings.ca) }}
+			certificate_file = $ENV{PEAPHOLE_CONF}/{{ CERTIFICATES.cert }}
+			private_key_file = $ENV{PEAPHOLE_CONF}/{{ CERTIFICATES.key }}
+			ca_file = $ENV{PEAPHOLE_CONF}/{{ CERTIFICATES.ca }}
 			cipher_list = "HIGH:!aNULL:!MD5"
 			tls_min_version = "1.2"
 			tls_max_version = "1.2"

@@ -59,6 +59,31 @@ export function is_subnet(value) {
 		 in_range(int(parts[1]), 1, length(iptoarr(parts[0])) * 8));
 };
 
+// The part of a byte of an address that belongs to the prefix
+export function mask_byte(value, position, prefix) {
+	return value & (256 - (1 << (8 - min(max(prefix - position * 8, 0), 8))));
+};
+
+// The same address or subnet always in the same notation, so that it can be compared as text. What is
+// neither stays as it is, and is refused later
+export function normalize_address(value) {
+	if (!is_subnet(value))
+		return value;
+
+	const parts = split(value, '/');
+	const bytes = iptoarr(parts[0]);
+	const all = length(bytes) * 8;
+	const prefix = int(parts[1] ?? all);
+	const address = arrtoip(map(bytes, (byte, i) => mask_byte(byte, i, prefix)));
+
+	return prefix == all ? address : `${address}/${prefix}`;
+};
+
+// 0.0.0.0 and ::, which FreeRADIUS takes for every address
+function is_any_address(value) {
+	return !length(filter(iptoarr(split(value, '/')[0]), byte => byte != 0));
+}
+
 // Printable ASCII without space, quotes, backslash, backtick and the dollar sign
 export function is_secret(value) {
 	if (type(value) != 'string' || length(value) < 16 || length(value) > 64)
@@ -102,9 +127,10 @@ const LABELS = {
 	ca: 'CA certificate'
 };
 
-// Returns undefined, or the first problem as { field, message }
+// Returns undefined, or the first problem as { field, message }. The page checks most of this itself. What
+// only is noticed here has a reason, which the page translates
 export function check_settings(settings) {
-	const problem = (field, message) => ({ field, message });
+	const problem = (field, message, reason, more) => ({ field, message, reason: reason ?? '', ...(more ?? {}) });
 	const optional = (value, check) => value === '' || check(value);
 
 	if (type(settings.enabled) != 'bool')
@@ -125,11 +151,14 @@ export function check_settings(settings) {
 	if (!optional(settings.listen_addr, is_address))
 		return problem('listen_addr', 'The listen address must be an IPv4 or IPv6 address');
 
+	if (settings.router_is_ap && length(settings.listen_addr) && is_any_address(settings.listen_addr))
+		return problem('listen_addr', 'The listen address must be the address of this router', 'any_address');
+
 	if (!in_range(settings.listen_port, 1, 65535))
 		return problem('listen_port', 'The port must be between 1 and 65535');
 
 	if (!in_range(settings.acct_port, 1, 65535) || settings.acct_port == settings.listen_port)
-		return problem('acct_port', 'The accounting port must be between 1 and 65535, and not the listen port');
+		return problem('acct_port', 'The accounting port must be between 1 and 65535, and not the listen port', 'same_port');
 
 	if (!in_range(settings.disconnect_port, 1, 65535))
 		return problem('disconnect_port', 'The disconnect port must be between 1 and 65535');
@@ -142,7 +171,7 @@ export function check_settings(settings) {
 		return problem('max_days', 'The maximum validity must be between 1 and 365 days');
 
 	if (!in_range(settings.default_days, 1, settings.max_days))
-		return problem('default_days', 'The default validity must be between 1 day and the maximum validity');
+		return problem('default_days', 'The default validity must be between 1 day and the maximum validity', 'default_days');
 
 	if (!in_range(settings.session_hours, 1, 24))
 		return problem('session_hours', 'The session length must be between 1 and 24 hours');
@@ -159,14 +188,17 @@ export function check_settings(settings) {
 		if (!is_subnet(ap?.address))
 			return problem('aps', 'The address of an access point must be an IP address or a subnet');
 
+		if (is_any_address(ap.address))
+			return problem('aps', 'The address of an access point must not stand for all addresses', 'any_address');
+
 		if (!is_label(ap.name))
 			return problem('aps', 'The name of an access point must have at most 64 bytes');
 
 		if (settings.router_is_ap && ap.address === settings.listen_addr)
-			return problem('aps', `${ap.address} is this router, which is an access point already`);
+			return problem('aps', `${ap.address} is this router, which is an access point already`, 'is_router');
 
 		if (seen[ap.address])
-			return problem('aps', 'Two access points have the same address');
+			return problem('aps', 'Two access points have the same address', 'duplicate');
 
 		if (!optional(ap.secret, is_secret))
 			return problem('aps', `The access point ${ap.address} has a secret of its own that is not valid`);
@@ -180,6 +212,6 @@ export function check_settings(settings) {
 
 		if (length(missing))
 			return problem(missing[0], 'To switch on the guest server, also fill in: ' +
-				join(', ', map(missing, field => LABELS[field])));
+				join(', ', map(missing, field => LABELS[field])), 'missing', { fields: missing });
 	}
 };

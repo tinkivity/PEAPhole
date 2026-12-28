@@ -3,13 +3,15 @@
 'require form';
 'require rpc';
 'require ui';
-'require peaphole.problems as problems';
+'require peaphole.common as common';
 
 const callGetSettings = rpc.declare({ object: 'luci.peaphole', method: 'get_settings', reject: true });
 const callGetSecret = rpc.declare({ object: 'luci.peaphole', method: 'get_secret', reject: true });
 const callSetSettings = rpc.declare({
 	object: 'luci.peaphole', method: 'set_settings', params: [ 'settings' ], reject: true
 });
+
+const INSTRUCTIONS = 'https://github.com/tinkivity/PEAPhole#readme';
 
 const TEXTS = [ 'listen_addr', 'secret', 'router_name', 'cert', 'key', 'ca' ];
 const NUMBERS = [ 'listen_port', 'acct_port', 'disconnect_port', 'default_days', 'max_days', 'session_hours', 'retention_days' ];
@@ -28,12 +30,58 @@ function makeSecret() {
 	return Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => characters[byte % 64]).join('');
 }
 
+function labelOf(field) {
+	switch (field) {
+	case 'listen_addr':
+		return _('Listen address');
+	case 'secret':
+		return _('Shared secret');
+	case 'aps':
+		return _('Access points');
+	case 'cert':
+		return _('Certificate');
+	case 'key':
+		return _('Private key');
+	case 'ca':
+		return _('CA certificate');
+	default:
+		return field;
+	}
+}
+
+// What the form does not check itself. The message of the router is only in English
+function reasonOf({ reason, field, fields, message }) {
+	switch (reason) {
+	case 'missing':
+		return _('To switch on the guest server, also fill in: %s').format(fields.map(labelOf).join(', '));
+	case 'any_address':
+		return _('%s: this address stands for all addresses. Enter a single one.').format(labelOf(field));
+	case 'same_port':
+		return _('The listen port and the accounting port must differ.');
+	case 'default_days':
+		return _('The default validity must not be longer than the maximum validity.');
+	case 'is_router':
+		return _('This router is in the list of other access points, but is already switched on as an access point.');
+	case 'duplicate':
+		return _('Two access points have the same address.');
+	case 'unreadable':
+		return _('%s: there is no file with this path, or it cannot be read.').format(labelOf(field));
+	case 'not_pem':
+		return _('%s: the file has no certificate in PEM format.').format(labelOf(field));
+	case 'expired':
+		return _('The server certificate is expired or not valid yet, according to the clock of the router.');
+	case 'wrong_ca':
+		return _('The server certificate was not issued by this CA for a server.');
+	default:
+		return message;
+	}
+}
+
 function errorText(result) {
 	switch (result.error) {
 	case 'invalid_settings':
-		return _('The settings were not saved: %s').format(result.message);
 	case 'cert_invalid':
-		return _('The settings were not saved. There is a problem with the server certificate: %s').format(result.message);
+		return _('The settings were not saved: %s').format(reasonOf(result));
 	case 'check_failed':
 		return _('The settings were not saved. FreeRADIUS does not accept the configuration: %s').format(result.message);
 	case 'start_failed':
@@ -41,8 +89,16 @@ function errorText(result) {
 	case 'save_failed':
 		return _('The router could not save the settings.');
 	default:
-		return _('Unexpected error: %s').format(result.message ?? result.error);
+		return common.errorText(result);
 	}
+}
+
+const checked = promise => common.checked(promise, errorText);
+
+// At the top of the page, where it is visible
+function showError(e) {
+	ui.addNotification(null, E('p', {}, [ e.message ]), 'error');
+	window.scrollTo(0, 0);
 }
 
 return view.extend({
@@ -50,16 +106,16 @@ return view.extend({
 
 	load() {
 		return Promise.all([
-			callGetSettings(),
-			problems.load(),
+			checked(callGetSettings()),
+			common.loadProblems(),
 			// Who cannot change the settings does not see the secret either
-			L.hasViewPermission() ? callGetSecret() : {}
+			L.hasViewPermission() ? checked(callGetSecret()) : {}
 		]);
 	},
 
 	render([ result, found, { secret } ]) {
 		const { aps, ...main } = result.settings;
-		const networks = result.networks ?? [];
+		const networks = result.networks;
 		const readonly = !L.hasViewPermission();
 		let added = 0;
 		let s, o;
@@ -152,7 +208,15 @@ return view.extend({
 		s.addbtntitle = _('Add access point');
 		// JSONMap counts the sections to name a new one, which can be a name in use after a removal
 		s.handleAdd = function(ev) {
-			return form.TableSection.prototype.handleAdd.call(this, ev, 'new' + (++added));
+			// Otherwise, the row would be added, but not shown, if there is an error in another field
+			return this.map.parse().then(
+				() => form.TableSection.prototype.handleAdd.call(this, ev, 'new' + (++added)), showError);
+		};
+		s.handleRemove = function(section_id, ev) {
+			const row = ev.target.closest('.cbi-section-table-row');
+
+			// With an error in another field, the row is removed, but still shown
+			return form.TableSection.prototype.handleRemove.call(this, section_id, ev).catch(() => row.remove());
 		};
 
 		o = s.option(form.Value, 'name', _('Name'));
@@ -201,7 +265,7 @@ return view.extend({
 		o.datatype = 'range(1,365)';
 		o.rmempty = false;
 		o = s.option(form.Value, 'session_hours', _('Session length (hours)'),
-			_('After this time, a device must log in again. It does this by itself. A removed guest can stay online this long.'));
+			_('After this time, a device must log in again. It does this by itself. If an access point does not disconnect a removed guest, the device can stay online this long.'));
 		o.datatype = 'range(1,24)';
 		o.rmempty = false;
 		o = s.option(form.Value, 'retention_days', _('Delete expired guests after (days)'));
@@ -210,7 +274,12 @@ return view.extend({
 
 		this.map = map;
 
-		return map.render().then(node => E('div', {}, [ problems.render(found), node ]));
+		return map.render().then(node => E('div', {}, [
+			common.renderProblems(found),
+			node,
+			E('p', {}, [ E('a', { 'href': INSTRUCTIONS, 'target': '_blank', 'rel': 'noreferrer' },
+				[ _('Instructions for the certificate, the access points and a login for hosts') ]) ])
+		]));
 	},
 
 	handleSave() {
@@ -225,20 +294,12 @@ return view.extend({
 				id: ap['.name'], name: (ap.name ?? '').trim(), address: ap.address ?? '', own_secret: ap.own_secret == '1'
 			}));
 
-			return callSetSettings(settings);
-		}).then(result => {
-			if (result.error) {
-				ui.addNotification(null, E('p', {}, [ errorText(result) ]), 'error');
-				window.scrollTo(0, 0);
+			return checked(callSetSettings(settings));
+		}).then(() => window.location.reload()).catch(showError);
+	},
 
-				return;
-			}
-
-			window.location.reload();
-		}).catch(e => {
-			// Without a message, the form has marked the fields that are not valid
-			if (e?.message)
-				ui.addNotification(null, E('p', {}, [ e.message ]), 'error');
-		});
+	// The form only knows what was entered last
+	handleReset() {
+		window.location.reload();
 	}
 });

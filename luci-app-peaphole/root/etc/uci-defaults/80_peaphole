@@ -5,6 +5,8 @@ chmod 600 /etc/config/peaphole /etc/config/peaphole_guests
 
 # Once a day: delete guests that expired long ago
 grep -qs '/usr/libexec/peaphole maintain' /etc/crontabs/root || {
+	# The last line may have no line break
+	[ -z "$(tail -c 1 /etc/crontabs/root 2>/dev/null)" ] || echo >> /etc/crontabs/root
 	echo '17 4 * * * /usr/libexec/peaphole maintain' >> /etc/crontabs/root
 	[ -n "$IPKG_INSTROOT" ] || /etc/init.d/cron restart
 }

@@ -63,7 +63,7 @@ test('pictures for the README', async ({ baseURL, browser, page }) => {
 	await useExampleConnections(page);
 	await expect(guestRow(page, 'exampleguest')).toContainText('Online', { timeout: 15_000 });
 	await page.screenshot({ path: `${DIRECTORY}/guests.png` });
-	await guestRow(page, 'exampleguest').getByRole('button', { name: 'Show the connections of exampleguest' }).click();
+	await guestRow(page, 'exampleguest').getByRole('button', { name: 'History: exampleguest' }).click();
 	await expect(page.locator('.peaphole-connections')).toContainText('Example-iPhone');
 	// It fades in
 	await page.waitForTimeout(500);

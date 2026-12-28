@@ -91,7 +91,7 @@ class Connections(Backend):
                     self.assertTrue(report(START, **{"user": "nobody", field: text}), field)
         self.assertEqual(connections(), [])
         # In the name of a guest, only the texts can be strange
-        report(START, user=name, device="<b>x</b>\n", radio="02:<i>y</i>\t\\")
+        report(START, user=name, device="<b>x</b>\n", radio="02-00-00-00-00-00:<i>y</i>\t\\")
         self.assertEqual([(c["device"], c["network"]) for c in connections()], [("<b>x</b>?", "<i>y</i>?\\")])
 
     def test_hostile_names_at_login(self):
@@ -145,7 +145,7 @@ class Connections(Backend):
         """The file of the server is emptied, also if nobody looks at the page"""
         service = json.loads(ssh("ubus call service list '{\"name\":\"peaphole\"}'"))["peaphole"]["instances"]
         self.assertTrue(service["collector"]["running"])
-        self.assertIn("sleep 300", " ".join(service["collector"]["command"]))
+        self.assertIn("-ge 300 ]", " ".join(service["collector"]["command"]))
         report(START, user="exampleguest")
         ssh("[ -s /var/run/peaphole/events ] && /usr/libexec/peaphole collect && [ ! -e /var/run/peaphole/events ]")
         self.assertEqual(guest()["online"], 1)

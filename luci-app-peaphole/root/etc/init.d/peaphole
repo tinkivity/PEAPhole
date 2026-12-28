@@ -1,6 +1,7 @@
 #!/bin/sh /etc/rc.common
 # The guest server of PEAPhole. The backend registers it with procd, checks that it really
-# listens and goes back to the previous configuration if not.
+# listens and goes back to the previous configuration if not. So USE_PROCD is not used here. The backend
+# also registers the trigger for reload_config.
 
 START=60
 EXTRA_COMMANDS="running status"

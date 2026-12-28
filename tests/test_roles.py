@@ -1,13 +1,21 @@
 """Acceptance test 10: what a host can and cannot do, through the web server like a browser."""
 
+import re
 import unittest
 
 from prepare_ui import HOST_PASSWORD, add_host_login
-from router import SECRET, RouterTest, rpc, ssh, ubus, web_login
+from router import SECRET, SERVER, RouterTest, rpc, ssh, ubus, web_login
 
 OK = 0
 PERMISSION_DENIED = 6
 ACCESS_DENIED = -32002
+
+HOST_METHODS = {"list_guests", "get_status", "add_guest", "extend_guest", "remove_guest", "get_card"}
+READ_ONLY_ADMINISTRATOR_METHODS = {"get_settings", "get_connections", "get_problems"}
+
+
+def all_methods():
+    return set(re.findall(r'^\t"(\w+)":', ssh("ubus -v list luci.peaphole"), re.M))
 
 
 class Roles(RouterTest):
@@ -42,9 +50,11 @@ class Roles(RouterTest):
 
     def test_10_no_administrator_methods(self):
         before = ssh("sha256sum /etc/config/*")
-        self.assertEqual(self.call("get_settings")[0], ACCESS_DENIED)
-        self.assertEqual(self.call("get_connections", name="exampleguest")[0], ACCESS_DENIED)
-        self.assertEqual(self.call("set_settings", settings={"enabled": False})[0], ACCESS_DENIED)
+        methods = all_methods()
+        self.assertLess(HOST_METHODS, methods)
+        for method in methods - HOST_METHODS:
+            with self.subTest(method=method):
+                self.assertEqual(self.call(method, name="exampleguest", settings={"enabled": False})[0], ACCESS_DENIED)
         for config in ["peaphole", "peaphole_guests", "rpcd", "network", "wireless", "system"]:
             with self.subTest(config=config):
                 self.assertEqual(self.call("get", "uci", config=config), (PERMISSION_DENIED, None))
@@ -66,7 +76,7 @@ class Roles(RouterTest):
         self.assertNotIn(SECRET, str(self.call("get", "uci", config="luci")))
 
     def test_without_login(self):
-        for method in ["list_guests", "get_status", "get_settings", "get_connections"]:
+        for method in all_methods():
             self.assertEqual(rpc("0" * 32, "luci.peaphole", method, {})[0], ACCESS_DENIED)
 
     def test_read_only_host(self):
@@ -79,6 +89,29 @@ class Roles(RouterTest):
         finally:
             add_host_login()
             type(self).host = web_login("host", HOST_PASSWORD)
+
+    def test_read_only_administrator(self):
+        ssh("uci add_list rpcd.peaphole_host.read=luci-app-peaphole; uci commit rpcd; /etc/init.d/rpcd reload; sleep 1; ubus -t 30 wait_for luci.peaphole")
+        try:
+            session = web_login("host", HOST_PASSWORD)
+            for method in all_methods() - HOST_METHODS:
+                with self.subTest(method=method):
+                    status = rpc(session, "luci.peaphole", method, {})[0]
+                    self.assertEqual(status, OK if method in READ_ONLY_ADMINISTRATOR_METHODS else ACCESS_DENIED)
+        finally:
+            add_host_login()
+            type(self).host = web_login("host", HOST_PASSWORD)
+
+    def test_messages_for_hosts(self):
+        """Hosts do not see addresses and paths"""
+        ssh("uci set peaphole.main.listen_addr=192.0.2.99; uci commit peaphole")
+        try:
+            status, result = self.call("add_guest", name="exampleguest", expires=self.in_days(1), note="")
+            self.assertEqual((status, result["error"]), (OK, "start_failed"))
+            self.assertNotRegex(result["message"], r"192|/etc|/var")
+            self.assertNotIn("message", self.call("get_status")[1])
+        finally:
+            ssh(f"uci set peaphole.main.listen_addr={SERVER}; uci commit peaphole; /etc/init.d/peaphole reload")
 
 
 if __name__ == "__main__":

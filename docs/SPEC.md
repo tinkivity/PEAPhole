@@ -85,6 +85,7 @@ subfolders **(verified)**. Tests, documentation and the workflow are outside of 
 |---|---|
 | `htdocs/luci-static/resources/view/peaphole/guests.js` | Guest list, add, extend, remove, card, status |
 | `htdocs/luci-static/resources/view/peaphole/settings.js` | Settings |
+| `htdocs/luci-static/resources/peaphole/common.js` | What both pages use: problems with access points, and errors |
 | `root/etc/config/peaphole` | Settings, mode 0600 |
 | `root/etc/init.d/peaphole` | Service. Only calls the command line |
 | `root/etc/uci-defaults/80_peaphole` | Creates `/etc/config/peaphole_guests` (0600) and the daily cron line |
@@ -111,7 +112,9 @@ Principles:
 
 The generated files are in `/var/run/peaphole` (mode 0700), which is in memory. They are created
 again at every start. So they cause no flash wear, are not part of a backup and cannot be out of date
-after a reboot.
+after a reboot. They include copies of the certificate, its key and the CA certificate. So guests can be
+changed while somebody replaces the original files, which are read again only when the settings change, by
+`reload` and by the daily task.
 
 ## 6. Functions
 
@@ -153,6 +156,8 @@ The card has a print layout. It is created in the browser and never stored as a 
   the new end.
 - Remove: asks for confirmation, and says if the guest is online at the moment. New logins fail immediately,
   and all devices are disconnected, see section 6.8.
+- The dialog for the end date suggests the later one of the default validity and the current end, and says if the
+  chosen date is earlier than the current end.
 - Expired guests are deleted by a daily task after a configurable number of days.
 
 ### 6.5 Status
@@ -161,7 +166,7 @@ The card has a print layout. It is created in the browser and never stored as a 
 - Whether the last configuration check succeeded. This is about the saved configuration. A change
   that was refused is reported to the person who made it, and leaves the status as it was.
 - Whether access points have reported connections since the router started.
-- For administrators: problems with access points, see section 6.9.
+- For administrators: problems with the configuration and access points, see section 6.9.
 - When the server certificate expires, with a warning 60 days before.
 - Whether the system clock is synchronized. OpenWrt's NTP client reports it through hotplug events
   about every 11 minutes. Without such a report, for example with another NTP client, the page says
@@ -208,7 +213,8 @@ The access points report who is connected with RADIUS accounting (RFC 2866), a s
 Without these reports, everything else works, and only the time of the last login is known.
 
 - **Guest list:** "Online", with the number of devices if there are several, or when the guest was last
-  seen. It refreshes every ten seconds. For all roles.
+  seen. It refreshes every ten seconds, together with the status and guests that somebody else has changed. For all
+  roles.
 - **History of a guest,** the newest first: from, until, duration, device, access point (its name, if it has
   one) and network, data
   volume, and refused logins with the reason. Only for administrators, as it shows when guests come and
@@ -222,31 +228,44 @@ Without these reports, everything else works, and only the time of the last logi
   silence goes on.
 - **In memory only.** A reboot deletes everything. Devices on other access points appear again with their
   next update. Removing a guest deletes the history.
-- **Limits:** 30 days, 100 connections and 20 refused logins per guest, 2000 entries in total. Refused
-  logins of one device within ten minutes are one entry. Unknown names are not stored.
+- **Limits:** 30 days, 100 connections and 20 refused logins per guest, 1000 entries in total. Refused
+  logins of one device within ten minutes are one entry. Unknown names are not stored. Connections that may still
+  exist have their own limit of 200 per guest, so that nobody can hide a device behind many other logins. If there
+  are more, a removal says that a device may still be online.
+- **Amount:** at most 256 KB of new reports are read at once, the newest ones. A small process checks every five
+  seconds if there is more than half of that, so this is reached only if somebody sends reports on purpose.
+- **Clock:** when the router gets the right time after a start, the times from before are moved by the same amount.
 
 ### 6.8 Disconnecting
 
 - **This router:** through the ubus objects `hostapd.*` of its own Wi-Fi service, only in the network of the
-  connection. Nothing has to be set up. PEAPhole checks that the device is gone.
+  connection. Nothing has to be set up. PEAPhole checks that the device is gone. Before, it makes the Wi-Fi service
+  forget all keys (`PMKSA_FLUSH`), which it remembers with `rsn_preauth` or `auth_cache`. Otherwise the device could
+  come back without a login **(verified)**. Other devices only have to log in completely once.
 - **Other access points:** a Disconnect-Request (RFC 5176) with the address of the device, the ID of the session,
   the time and a `Message-Authenticator`, from the listen address and with the shared secret. All access points
   are asked at the same time, twice, for one second each. Only a genuine answer counts. "Session not found" means
   that the device is gone.
-- Also devices without reports are asked for, if their last login is within the session length.
+- Also devices without reports are asked for, if their last login is within the session length, and those that an
+  access point does not report anymore.
+- The connections are read after the change, as the old server may accept a login until it stops.
+- **Connections that must not exist:** every five minutes, PEAPhole also disconnects devices of removed guests that an
+  access point still reports, and devices of guests that are seen after their end date. The latter happens if the
+  clock was wrong at the login, for example after a power cut.
 - If a device may still be online, the page says so, and until when at most. The device and the access point are
   only in the system log, as hosts must not see them.
 
-### 6.9 Problems with access points
+### 6.9 Problems
 
 For administrators, on both pages:
 
+- The saved configuration cannot be used, with the reason. Hosts only see that there is a problem.
 - An access point uses a different shared secret, or is not in the list. FreeRADIUS writes this to the system
   log, which PEAPhole reads. Only messages of the last hour count that are newer than the last correct message of
   this access point. Only the beginning of a line is compared, as names of users can contain anything. At most
   five unknown addresses are shown.
 - The Wi-Fi settings of this router do not match: server, port or secret for logins or reports, or the network on
-  the cards does not exist. This is noticed before a phone tries to log in.
+  the cards does not exist, or no network uses the guest server. This is noticed before a phone tries to log in.
 
 ## 7. FreeRADIUS details
 
@@ -292,17 +311,25 @@ Every change follows the same steps, under a lock:
 4. Wait until the new process listens. If it does not, switch back, restart and report an error.
 5. Commit UCI. If that fails, switch back as well.
 
-UCI is written last. So whenever something fails, UCI still describes the server that is running.
+UCI is written last. So whenever something fails, UCI still describes the server that is running. If the storage
+is full, `uci.commit()` reports success and leaves an empty file **(verified)**. So PEAPhole reads the file again, and
+restores the old one if it differs.
+
+A file with a syntax error is an error and not an empty list. The server goes on running as before.
+
+A server that somebody has stopped stays stopped: neither a host nor the daily task starts it. A change in the
+settings does.
 
 The backend registers the server with procd itself, through ubus. If it called the init script
 instead, the lock of the backend and the lock that procd's scripts use could wait for each other, and
-`rpcd` would hang.
+`rpcd` would hang. It also registers a trigger, so that `reload_config` applies changes by hand.
 
 Steps 2 to 4 run inside `rpcd`, which answers no other call during that time. This takes about one
-second on an emulated router.
+second on an emulated router. Disconnecting takes up to two seconds more if an access point does not answer.
 
 **Escaping.** Two layers protect the generated files. Every value must match a strict pattern, also
-if it was written to UCI over SSH, and is then written in quotes with escaping. Patterns must be
+if it was written to UCI over SSH, and is then written in quotes with escaping. Paths of certificates must be
+regular files of at most 256 KB, as reading a device such as `/dev/zero` would never end. Patterns must be
 compared with the whole string: in ucode, `^` and `$` also match at line breaks, so
 `/^[a-z]+$/` accepts `"abc\nDEFAULT"` **(verified)**. The secret of an access point may contain
 printable ASCII except space, quotes, backslash, backtick and `$`, as `radiusd` expands `${...}` even
@@ -324,10 +351,10 @@ ubus object `luci.peaphole`:
 | `extend_guest` | Host | `name`, `expires` | `ok`. After an earlier date also `still_online` (number of devices that may be) and `until` |
 | `remove_guest` | Host | `name` | `ok`, `still_online`, `until` |
 | `get_card` | Host | `name` | `card` |
-| `get_status` | Host | | Status from section 6.5, the router's time, the network name, default and maximum validity |
+| `get_status` | Host | | Status from section 6.5, the router's time, the network name, `router_is_ap`, default and maximum validity |
 | `get_settings` | Administrator | | `settings` without the shared secret. `networks`: the router's networks with WPA Enterprise. `automatic`: the one that is used if none is chosen |
 | `get_secret` | Administrator, write | | `secret` |
-| `get_problems` | Administrator | | `problems`: `kind`, and depending on it `network` or `ap`, `ap_name`, `router`, `time` |
+| `get_problems` | Administrator | | `problems`: `kind`, and depending on it `message`, `network` or `ap`, `ap_name`, `router`, `time` |
 | `set_settings` | Administrator | `settings` | `ok` |
 
 - `expires` is a Unix timestamp. The latest allowed value is the maximum validity plus one day, so
@@ -337,14 +364,17 @@ ubus object `luci.peaphole`:
   `own_secret`, which keeps the different secret stored for that `id`.
 - `expires` must fit into 32 bits, as ubus transports it that way. This is enough until 2038.
 - An error is `{ "error": "<code>", "message": "<English text>" }`. The page shows its own translated
-  text for each code.
+  text for each code. Errors in the settings also have `field`, and `reason` if the form cannot check it itself. The
+  page has a translated text for each reason.
+- Hosts get no addresses and paths. If the server refuses a change of a guest, the details are only in the system log.
 
 | Code | Meaning |
 |---|---|
 | `invalid_name`, `invalid_note`, `invalid_expires`, `invalid_settings` | Input refused. `invalid_settings` also has `field` |
 | `exists`, `not_found` | Guest exists already, or does not exist |
 | `disabled` | The guest server is switched off |
-| `cert_invalid` | Certificate missing, unreadable, not valid now, or not issued by the CA |
+| `stopped` | The guest server is switched on, but somebody has stopped it |
+| `cert_invalid` | Has `field` and `reason`. Certificate missing, unreadable, not valid now, or not issued by the CA |
 | `check_failed` | FreeRADIUS refused the configuration |
 | `start_failed` | The server did not start. The previous configuration is active again |
 | `save_failed` | UCI could not be written. The previous configuration is active again |
@@ -374,7 +404,7 @@ ubus object `luci.peaphole`:
   required minimum, and FreeRADIUS advises against TLS 1.3 for EAP by default, as clients differ.
 - PEAPhole does not open any firewall port.
 - The README explains the known limits: MSCHAPv2 is weak without certificate checking on the device,
-  router backups contain the guest passwords, and other access points must allow PEAPhole to disconnect devices.
+  router backups contain the guest passwords and the private key, and other access points must allow PEAPhole to disconnect devices.
 
 ## 10. Quality requirements
 
@@ -385,6 +415,10 @@ ubus object `luci.peaphole`:
   configurations and the certificates in `/etc/peaphole/` unchanged. Guests and settings are kept on
   an upgrade.
 - Conventional Commits. No direct work on the main branch.
+- A submission to `openwrt/luci` follows the rules there, which differ: one commit such as `luci-app-peaphole: add new
+  application` with a `Signed-off-by` and a reachable address, no line that names a tool, and a description that says
+  what a language model was used for. A person who understands every line must submit it. In that copy, the Makefile
+  includes `../../luci.mk`, and an untranslated `.po` file is added for Weblate.
 - No real network names, addresses, passwords or personal data in the repository. Examples use
   `exampleguest`, 192.0.2.0/24 and radius.example.org.
 
@@ -418,6 +452,9 @@ package has no compiled code, so it is the same on both.
 | 20 | An access point refuses, does not answer, or answers with a wrong secret | The page says that the guest may still be online |
 | 21 | An access point with a wrong secret, or one that is not in the list | The page names it, until it is solved |
 | 22 | Settings of version 0.2 | They go on working, and can be changed |
+| 23 | A login during the removal, a login at a second access point, an access point that is silent, or a Wi-Fi service that remembers keys | The device is disconnected as well |
+| 24 | The storage is full, or a file in UCI has a syntax error | Nothing is lost, the server goes on running, and the page names the problem |
+| 25 | Thousands of forged reports | The page still answers after some seconds |
 
 Tested on real hardware on 2026-12-27, with an OpenWrt One that was also the access point, and an iPhone:
 login, comparing the certificate with the card, reconnecting, and going offline when the access ends.
@@ -439,10 +476,9 @@ OpenWrt SDK, and the QEMU tests.
    that show example data only.
 7. Release 0.1.0.
 8. 0.2.0: connections, tests 15 to 18 pass.
+9. 0.3.0: setup, disconnecting and problems with access points, an audit of the whole code, tests 19 to 25 pass.
 
 A version tag makes the workflow publish the tested package as a GitHub release.
-
-9. 0.3.0: setup, disconnecting and problems with access points, tests 19 to 22 pass.
 
 Ideas for later: a card in several languages, a limit on devices per guest.
 

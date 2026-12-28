@@ -3,6 +3,7 @@
 'use strict';
 
 import { connect } from 'ubus';
+import { mask_byte } from 'peaphole.validate';
 
 // Only problems from this time are shown, in seconds
 const RECENT = 3600;
@@ -37,10 +38,7 @@ function match_subnet(address, subnet) {
 	const prefix = length(parts) > 1 ? int(parts[1]) : length(b) * 8;
 
 	for (let i = 0; i < length(b); i++) {
-		const bits = min(max(prefix - i * 8, 0), 8);
-		const mask = 256 - (1 << (8 - bits));
-
-		if ((a[i] & mask) != (b[i] & mask))
+		if (mask_byte(a[i], i, prefix) != mask_byte(b[i], i, prefix))
 			return -1;
 	}
 
@@ -117,6 +115,10 @@ export function check_networks(settings, networks) {
 		    network.acct_secret !== settings.secret)
 			add('wifi_accounting');
 	}
+
+	// Others may use another server on purpose, but one must use this
+	if (settings.ssid === '' && length(networks) && !length(own_networks(settings, networks)))
+		push(problems, { kind: 'wifi_none' });
 
 	if (settings.ssid !== '' && !length(filter(networks, network => network.ssid === settings.ssid)))
 		push(problems, { kind: 'wifi_missing', network: settings.ssid });

@@ -7,6 +7,8 @@ import unittest
 from router import ROOT, SECRET, SERVER, RouterTest, ssh, ubus
 
 PHONE = "02:00:00:00:01:00"
+# The beginning looks like a part of an address, which the access point puts in front of the name
+NETWORK = "Cafe:Guest"
 
 
 class Wifi(RouterTest):
@@ -30,7 +32,7 @@ set wireless.guests.device=radio0
 set wireless.guests.ifname=guests
 set wireless.guests.network=lan
 set wireless.guests.mode=ap
-set wireless.guests.ssid='Example Guest'
+set wireless.guests.ssid='%(network)s'
 set wireless.guests.encryption=wpa2
 set wireless.guests.auth_server=%(server)s
 set wireless.guests.auth_port=1822
@@ -43,7 +45,7 @@ set wireless.guests.dae_port=3799
 set wireless.guests.dae_secret=%(secret)s
 commit wireless
 END
-sync; reboot""" % {"server": SERVER, "secret": SECRET}, check=False)
+sync; reboot""" % {"server": SERVER, "secret": SECRET, "network": NETWORK}, check=False)
         time.sleep(5)
         subprocess.run([f"{ROOT}/tests/vm.sh", "wait"], check=True)
         cls.certs.install()
@@ -64,7 +66,7 @@ sync; reboot""" % {"server": SERVER, "secret": SECRET}, check=False)
         ssh(f"""[ ! -e /tmp/phone.pid ] || kill $(cat /tmp/phone.pid); sleep 1
 cat > /tmp/phone.conf <<END
 network={{
-	ssid="Example Guest"
+	ssid="{NETWORK}"
 	key_mgmt=WPA-EAP
 	eap=PEAP
 	identity="exampleguest"
@@ -96,13 +98,13 @@ wpa_supplicant -B -P /tmp/phone.pid -i phone -c /tmp/phone.conf </dev/null >/tmp
         self.assertEqual(self.settings(ssid="", router_is_ap=True, router_name="Office", aps=[]), {"ok": True})
         self.wait_for("The network is not on the air", lambda: '"ENABLED"' in ssh("ubus call hostapd.guests get_status", check=False))
         card = self.add_guest()
-        self.assertEqual(card["ssid"], "Example Guest")
+        self.assertEqual(card["ssid"], NETWORK)
         self.assertEqual(ubus("get_problems"), {"problems": []})
         self.connect(card)
         found = ubus("get_connections", name="exampleguest")["connections"]
         self.assertEqual([(c["kind"], c["end"], c["device"], c["network"], c["ap"], c["ap_name"], c["router"]) for c in found],
-                         [("session", 0, PHONE, "Example Guest", SERVER, "Office", True)])
-        self.assertEqual(ubus("get_settings")["networks"], ["Example Guest"])
+                         [("session", 0, PHONE, NETWORK, SERVER, "Office", True)])
+        self.assertEqual(ubus("get_settings")["networks"], [NETWORK])
 
         ssh("kill $(cat /tmp/phone.pid)")
         self.wait_for("The phone is still online", lambda: self.guest()["online"] == 0)
@@ -115,8 +117,19 @@ wpa_supplicant -B -P /tmp/phone.pid -i phone -c /tmp/phone.conf </dev/null >/tmp
         self.connect(card)
         self.remove()
 
+        # Also if the Wi-Fi service remembers the keys, so that a phone could come back without a login
+        ssh("uci set wireless.guests.rsn_preauth=1; uci commit wireless; wifi reload")
+        self.wait_for("The keys are not remembered", lambda: "okc=1" in ssh("cat /var/run/hostapd-*.conf"))
+        self.wait_for("The network is not on the air", lambda: '"ENABLED"' in ssh("ubus call hostapd.guests get_status", check=False))
+        self.connect(self.add_guest())
+        self.remove()
+        self.assertNotIn("PMKSA cache", ssh("logread"))
+        ssh("uci delete wireless.guests.rsn_preauth; uci commit wireless; wifi reload")
+        self.wait_for("The keys are still remembered", lambda: "okc=1" not in ssh("cat /var/run/hostapd-*.conf"))
+        self.wait_for("The network is not on the air", lambda: '"ENABLED"' in ssh("ubus call hostapd.guests get_status", check=False))
+
         # Like an access point elsewhere, which gets a Disconnect-Request
-        self.assertEqual(self.settings(aps=[{"address": SERVER}]), {"ok": True})
+        self.assertEqual(self.settings(ssid=NETWORK, aps=[{"address": SERVER}]), {"ok": True})
         self.connect(self.add_guest())
         # After an earlier end date, the phone logs in again by itself
         self.assertEqual(ubus("extend_guest", name="exampleguest", expires=self.in_days(1))["still_online"], 0)
@@ -125,9 +138,14 @@ wpa_supplicant -B -P /tmp/phone.pid -i phone -c /tmp/phone.conf </dev/null >/tmp
         self.remove()
 
         # A wrong secret in the Wi-Fi settings is noticed before a phone tries to log in
-        self.assertEqual(self.settings(router_is_ap=True, aps=[]), {"ok": True})
+        self.assertEqual(self.settings(ssid=NETWORK, router_is_ap=True, aps=[]), {"ok": True})
         ssh("uci set wireless.guests.auth_secret=/etc/peaphole/server.pem; uci commit wireless")
-        self.assertEqual(ubus("get_problems"), {"problems": [{"kind": "wifi_secret", "network": "Example Guest"}]})
+        self.assertEqual(ubus("get_problems"), {"problems": [{"kind": "wifi_secret", "network": NETWORK}]})
+        # And another server
+        ssh("uci set wireless.guests.auth_server=192.0.2.9; uci commit wireless")
+        self.assertEqual(ubus("get_problems"), {"problems": [{"kind": "wifi_server", "network": NETWORK}]})
+        self.assertEqual(self.settings(ssid="", router_is_ap=True, aps=[]), {"ok": True})
+        self.assertEqual(ubus("get_problems"), {"problems": [{"kind": "wifi_none"}]})
 
 
 if __name__ == "__main__":
