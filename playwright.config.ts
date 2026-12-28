@@ -12,6 +12,8 @@ export default defineConfig({
 	expect: { timeout: 7_000 },
 	reporter: 'list',
 	use: {
+		// Shows what happened. Not on a computer with emulation, as it slows the tests down
+		trace: process.env.CI ? 'retain-on-failure' : 'off',
 		actionTimeout: 7_000,
 		navigationTimeout: 15_000,
 		...devices['Desktop Safari'],

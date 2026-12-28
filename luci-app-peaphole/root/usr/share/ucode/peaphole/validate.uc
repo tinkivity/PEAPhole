@@ -92,7 +92,8 @@ export function is_secret(value) {
 	for (let i = 0; i < length(value); i++) {
 		const c = ord(value, i);
 
-		if (c < 33 || c > 126 || index('"\'\\`$', chr(c)) >= 0)
+		// As numbers, as older versions of xgettext cannot read a string with a backtick
+		if (c < 33 || c > 126 || c in [ 34, 36, 39, 92, 96 ])
 			return false;
 	}
 
