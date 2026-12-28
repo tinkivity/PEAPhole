@@ -87,6 +87,16 @@ export function is_expires(value, now, max_days) {
 	return type(value) == 'int' && value > now && value <= now + (max_days + 1) * 86400;
 };
 
+// What the guest server needs, with the names on the settings page
+const LABELS = {
+	ssid: 'Network name (SSID)',
+	listen_addr: 'Listen address',
+	aps: 'Access points',
+	cert: 'Certificate',
+	key: 'Private key',
+	ca: 'CA certificate'
+};
+
 // Returns undefined, or the first problem as { field, message }
 export function check_settings(settings) {
 	const problem = (field, message) => ({ field, message });
@@ -109,7 +119,7 @@ export function check_settings(settings) {
 
 	for (let field in [ 'cert', 'key', 'ca' ])
 		if (!optional(settings[field], is_path))
-			return problem(field, 'Must be an absolute path of letters, digits, dot, hyphen and underscore');
+			return problem(field, `${LABELS[field]}: must be an absolute path of letters, digits, dot, hyphen and underscore`);
 
 	if (!in_range(settings.max_days, 1, 365))
 		return problem('max_days', 'The maximum validity must be between 1 and 365 days');
@@ -121,7 +131,7 @@ export function check_settings(settings) {
 		return problem('session_hours', 'The session length must be between 1 and 24 hours');
 
 	if (!in_range(settings.retention_days, 0, 365))
-		return problem('retention_days', 'Must be between 0 and 365 days');
+		return problem('retention_days', 'Expired guests must be deleted after 0 to 365 days');
 
 	if (type(settings.aps) != 'array')
 		return problem('aps', 'Must be a list');
@@ -142,11 +152,10 @@ export function check_settings(settings) {
 	}
 
 	if (settings.enabled) {
-		for (let field in [ 'ssid', 'listen_addr', 'cert', 'key', 'ca' ])
-			if (settings[field] === '')
-				return problem(field, 'Needed to switch on the guest server');
+		const missing = filter(keys(LABELS), field => !length(settings[field]));
 
-		if (!length(settings.aps))
-			return problem('aps', 'At least one access point is needed to switch on the guest server');
+		if (length(missing))
+			return problem(missing[0], 'To switch on the guest server, also fill in: ' +
+				join(', ', map(missing, field => LABELS[field])));
 	}
 };

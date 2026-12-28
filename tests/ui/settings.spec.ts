@@ -13,6 +13,13 @@ test('settings are saved, and refused ones are explained', async ({ page }) => {
 	await page.getByRole('button', { name: 'Save' }).click();
 	await expect(page.locator('.alert-message')).toContainText('not issued by this CA');
 
+	// Missing settings are named
+	await page.getByLabel('Private key').fill('');
+	await page.getByLabel('CA certificate').fill('');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.locator('.alert-message').filter({ hasText: 'also fill in: Private key, CA certificate' })).toBeVisible();
+	await page.getByLabel('Private key').fill('/etc/peaphole/server.key');
+
 	// Saved, together with a second access point
 	await page.getByLabel('CA certificate').fill('/etc/peaphole/ca.pem');
 	await page.getByLabel('Session length (hours)').fill('4');

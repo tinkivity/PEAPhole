@@ -82,6 +82,9 @@ for (let bad in [
 		(field == 'max_days') ? 'max_days' : field);
 }
 
+check('all missing settings are named', v.check_settings({ ...settings, cert: '', key: '', ca: '', aps: [] })?.message,
+	'To switch on the guest server, also fill in: Access points, Certificate, Private key, CA certificate');
+
 const seen = {};
 
 for (let i = 0; i < 50; i++) {
