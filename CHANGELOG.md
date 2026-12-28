@@ -2,6 +2,11 @@
 
 The lines of a paragraph are not wrapped, as GitHub would show the line breaks in a release.
 
+## 0.3.0
+
+- If settings are missing when you switch on the guest server, the message names them
+- The README explains step by step how to set up the Wi-Fi network, on the router itself or on another access point
+
 ## 0.2.0
 
 - The guest list shows who is online, and when the others were last seen
