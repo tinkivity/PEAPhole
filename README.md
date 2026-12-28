@@ -113,9 +113,15 @@ Open **Services → PEAPhole → Settings** and fill in:
   fields is only an example, so type the paths in.
 - **Access points:** the devices that send out the Wi-Fi. A phone never talks to PEAPhole directly. The access
   point asks for it, and PEAPhole answers only the ones you list here.
-  - If this router sends out the Wi-Fi itself, tick "This router is an access point".
-  - Add every other access point with its address, and a name such as "Office" if you like. The address should
-    be a fixed one. Enter the access points themselves, not a controller that manages them.
+
+  | Who sends out the guest Wi-Fi? | "This router is an access point" | "Other access points" |
+  |---|---|---|
+  | Only this router | Tick it | Leave the list empty |
+  | Only other devices | Leave it empty | Add each device |
+  | This router and other devices | Tick it | Add each other device, but not this router |
+
+  For another device, enter its address, which should be a fixed one, and a name such as "Office" if you like. Enter
+  the access points themselves, not a controller that manages them.
 
 The other settings can stay as they are. Tick "Switched on" and save. If something is missing or wrong, for
 example a certificate that does not belong to the key, PEAPhole says so and keeps the settings that worked.
@@ -180,9 +186,10 @@ could do before.
 5. The secrets are shown as dots. Use the button next to them to check that they are right.
 6. Choose "Save", and then "Save & Apply" on the page below.
 
-**Finally,** open PEAPhole's settings again. If the secret, an address or a port does not match, a warning at the
-top says so. "This router is an access point" must be ticked. Under "Guest card", "Automatic" now shows the name
-of your new network, which is then on the cards for your guests.
+**Finally,** open PEAPhole's settings again. If the secret, an address or a port does not match, a warning at
+the top says so. "This router is an access point" must be ticked. That is all: you do not have to add the router
+to the list "Other access points", which stays empty if no other device sends out the guest Wi-Fi. Under "Guest
+card", "Automatic" now shows the name of your new network, which is then on the cards for your guests.
 
 #### Option B: Another device is the access point
 

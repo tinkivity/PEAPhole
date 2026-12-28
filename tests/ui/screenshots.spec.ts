@@ -14,7 +14,7 @@ interface Answer {
 // Real connections would show addresses of the test machine
 async function useExampleConnections(page: Page): Promise<void> {
 	const now = Math.floor(Date.now() / 1000);
-	const common = { kind: 'session', device: '02:00:00:00:53:01', device_name: 'Example-iPhone', ap: '192.0.2.10', ap_name: 'Office', router: false,
+	const common = { kind: 'session', device: '02:00:00:00:53:01', device_name: 'Example-iPhone', ap: '192.168.1.1', ap_name: 'Office', router: true,
 		network: 'Example Guest', reason: '', count: 1 };
 
 	await page.route('**/ubus/**', async route => {
@@ -42,8 +42,12 @@ async function useExampleConnections(page: Page): Promise<void> {
 	});
 }
 
+// A request may still be on its way at the end of a test
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('pictures for the README', async ({ baseURL, browser, page }) => {
-	await resetRouter(page);
+	// The simplest case: only this router sends out the guest Wi-Fi
+	await resetRouter(page, { settings: { router_is_ap: true, router_name: 'Office', aps: [] } });
 	await page.setViewportSize({ width: 1000, height: 640 });
 	await logInToGuests(page);
 

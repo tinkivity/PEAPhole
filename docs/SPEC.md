@@ -197,6 +197,9 @@ except names and the network name. The shared secret is hidden, and a button sho
 On saving with the server switched on, PEAPhole checks that the certificate is valid now, belongs to
 the key and was issued by the CA.
 
+The router does not belong in the list of the other access points, so its listen address is refused there. The page
+says that the list can stay empty if no other device sends out the guest Wi-Fi.
+
 If this router is an access point, the listen address is allowed to ask, and the network name is chosen from
 the router's own networks with WPA Enterprise. Otherwise it is typed. PEAPhole only reads the Wi-Fi settings.
 If nothing is chosen, the cards show the router's only network that uses the guest server. So the settings can
@@ -264,6 +267,8 @@ For administrators, on both pages:
   log, which PEAPhole reads. Only messages of the last hour count that are newer than the last correct message of
   this access point. Only the beginning of a line is compared, as names of users can contain anything. At most
   five unknown addresses are shown.
+- A Wi-Fi network of this router uses the guest server, but "This router is an access point" is not ticked. PEAPhole
+  could not disconnect devices from it.
 - The Wi-Fi settings of this router do not match: server, port or secret for logins or reports, or the network on
   the cards does not exist, or no network uses the guest server. This is noticed before a phone tries to log in.
 

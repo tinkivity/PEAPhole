@@ -3,6 +3,9 @@ import { HOST, ROOT, addGuest, guestRow, logIn, logInToGuests, openGuests, openP
 
 test.beforeEach(({ page }) => resetRouter(page));
 
+// A request may still be on its way at the end of a test
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('a guest from adding to removing', async ({ page }) => {
 	const errors = await logInToGuests(page);
 	await addGuest(page, 'exampleguest', '1 week', '<b>Example</b> note');

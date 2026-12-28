@@ -3,6 +3,9 @@ import { addGuest, logInToSettings, openGuests, openSettings, resetRouter, saveS
 
 test.beforeEach(({ page }) => resetRouter(page));
 
+// A request may still be on its way at the end of a test
+test.afterEach(({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
+
 test('settings are saved, and refused ones are explained', async ({ page }) => {
 	const errors = await logInToSettings(page);
 	await expect(page.locator('input[value="192.0.2.10"]')).toBeVisible();
@@ -18,7 +21,7 @@ test('settings are saved, and refused ones are explained', async ({ page }) => {
 	// Refused by the router
 	await page.getByLabel('CA certificate').fill('/etc/peaphole/other-ca.pem');
 	await page.getByRole('button', { name: 'Save' }).click();
-	await expect(page.locator('.alert-message')).toContainText('not issued by this CA');
+	await expect(page.locator('.alert-message.error')).toContainText('not issued by this CA');
 
 	// Missing settings are named
 	await page.getByLabel('Private key').fill('');
@@ -86,6 +89,41 @@ test('this router as the access point, and the name on the cards', async ({ page
 	await expect(page.locator('#peaphole-guests')).not.toContainText('The cards do not show');
 	await addGuest(page, 'exampleguest', '1 day');
 	await expect(page.locator('.peaphole-card')).toContainText('Example Guest');
+	expect(errors).toEqual([]);
+});
+
+test('where this router belongs is explained', async ({ page }) => {
+	const errors = await logInToSettings(page);
+	const router = page.locator('#cbi-json-main-router_is_ap input[type=checkbox]');
+	const rows = page.locator('.cbi-section-table-row:not(.placeholder)');
+	const alert = page.locator('.alert-message');
+
+	await expect(page.locator('#maincontent')).toContainText('If only this router does, leave the list empty.');
+	await expect(page.locator('#cbi-json-main-router_is_ap')).toContainText('you do not have to add any access point below');
+
+	// The Wi-Fi network of this router uses the guest server already
+	await expect(alert.filter({ hasText: 'This router sends out the Wi-Fi network "Example Guest"' })).toBeVisible();
+
+	// Neither the switch nor the list
+	await rows.first().getByRole('button', { name: 'Delete' }).click();
+	await expect(rows).toHaveCount(0);
+	await expect(page.getByText('None are needed if only this router sends out the guest Wi-Fi.')).toBeVisible();
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(alert.filter({ hasText: 'tick "This router is an access point", or add another one' })).toBeInViewport();
+
+	// The router in the list
+	await page.getByRole('button', { name: 'Add access point' }).click();
+	await rows.first().locator('input[type=text]').nth(1).fill('192.168.1.1');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(alert.filter({ hasText: 'The list "Other access points" contains this router.' })).toBeInViewport();
+
+	// The switch is enough
+	await rows.first().getByRole('button', { name: 'Delete' }).click();
+	await router.setChecked(true);
+	await saveSettings(page);
+	await expect(router).toBeChecked();
+	await expect(rows).toHaveCount(0);
+	await expect(alert).toHaveCount(0);
 	expect(errors).toEqual([]);
 });
 

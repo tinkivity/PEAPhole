@@ -288,7 +288,9 @@ class Service(Backend):
         # Only this router
         self.assertEqual(self.settings(router_is_ap=True, aps=[]), {"ok": True})
         self.assertIn(f"ipv4addr = {SERVER}\n", ssh("cat /var/run/peaphole/active/radiusd.conf"))
-        self.assertError(self.settings(router_is_ap=True, aps=[{"address": SERVER}]), "invalid_settings")
+        for on in [True, False]:
+            answer = self.settings(router_is_ap=on, aps=[{"address": SERVER}])
+            self.assertEqual((answer["error"], answer["field"], answer["reason"]), ("invalid_settings", "aps", "is_router"))
 
     def test_settings_of_version_0_2(self):
         def store(*aps):

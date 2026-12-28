@@ -22,6 +22,8 @@ function textOf(problem) {
 		return _('Access point %s uses a different shared secret, so guests cannot log in there. Last seen at %s.').format(nameOf(problem), time);
 	case 'unknown':
 		return _('%s asks for logins, but is not in the list of access points. If it is one of yours, add it under "Settings". Last seen at %s.').format(problem.ap, time);
+	case 'router_off':
+		return _('This router sends out the Wi-Fi network "%s", which uses the guest server. Tick "This router is an access point" under "Settings". The router does not belong in the list of other access points.').format(problem.network);
 	case 'wifi_server':
 		return _('The Wi-Fi network "%s" of this router uses another RADIUS authentication server, not the listen address.').format(problem.network);
 	case 'wifi_port':

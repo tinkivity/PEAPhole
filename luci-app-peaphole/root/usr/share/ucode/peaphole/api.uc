@@ -419,6 +419,10 @@ export function set_settings(input) {
 		const save = () => store.save_settings(settings);
 		let problem = check_settings(settings);
 
+		// Logins would work, but PEAPhole could not disconnect devices. Settings by hand may still have it
+		if (!problem && length(filter(settings.aps, ap => ap.address !== '' && ap.address === settings.listen_addr)))
+			problem = { field: 'aps', message: 'This router does not belong in the list of other access points. Switch on router_is_ap instead', reason: 'is_router' };
+
 		if (problem)
 			return failure('invalid_settings', problem.message, problem);
 

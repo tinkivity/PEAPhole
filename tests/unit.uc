@@ -155,6 +155,8 @@ check('no network with this server', kinds({ auth_server: '192.0.2.9' }), 'wifi_
 check('another network with another server', join(' ', map(a.check_networks(automatic, [ network, { ...network, ssid: 'B', auth_server: '192.0.2.9' } ]), p => p.kind)), '');
 check('no network yet', length(a.check_networks(automatic, [])), 0);
 check('chosen network with another server', kinds({ ssid: 'Example Guest', auth_server: '192.0.2.9' }, some), 'wifi_server');
+check('this router is not switched on', kinds({}, { ...automatic, router_is_ap: false }), 'router_off');
+check('this router is not used', kinds({ auth_server: '192.0.2.9' }, { ...automatic, router_is_ap: false }), '');
 check('chosen network does not exist', kinds({}, some), 'wifi_missing');
 
 const line = (time, msg) => ({ time: time * 1000, msg: `radiusd[12]: ${msg}` });
@@ -169,6 +171,7 @@ check('wrong secret, long ago', found([ line(6000, wrong('192.0.2.7')) ]), '');
 check('unknown access point', found([ line(9000, strange('198.51.100.1', 1822)) ]), 'unknown:198.51.100.1');
 check('unknown access point, added', found([ line(9000, strange('192.0.2.9', 1822)) ]), '');
 check('unknown access point of another server', found([ line(9000, strange('198.51.100.1', 1812)) ]), '');
+check('this router asks', length(a.check_log({ ...some, router_is_ap: false, aps: [] }, [ line(9000, strange(some.listen_addr, 1822)) ], {}, 10000)), 0);
 check('message in a user name', found([ line(9000, `Login incorrect: [${wrong('192.0.2.7')}]`), line(9000, `Login incorrect: [x\nradiusd[12]: ${wrong('192.0.2.7')}]`) ]), '');
 check('many unknown access points', length(a.check_log(some, map([ 1, 2, 3, 4, 5, 6, 7, 8 ], i => line(9000, strange(`198.51.100.${i}`, 1822))), {}, 10000)), 5);
 

@@ -129,7 +129,9 @@ wpa_supplicant -B -P /tmp/phone.pid -i phone -c /tmp/phone.conf </dev/null >/tmp
         self.wait_for("The network is not on the air", lambda: '"ENABLED"' in ssh("ubus call hostapd.guests get_status", check=False))
 
         # Like an access point elsewhere, which gets a Disconnect-Request
-        self.assertEqual(self.settings(ssid=NETWORK, aps=[{"address": SERVER}]), {"ok": True})
+        self.assertEqual(self.settings(ssid=NETWORK, aps=[{"address": SERVER.rsplit(".", 1)[0] + ".0/24"}]), {"ok": True})
+        # The page says that this router should be switched on instead
+        self.assertEqual(ubus("get_problems"), {"problems": [{"kind": "router_off", "network": NETWORK}]})
         self.connect(self.add_guest())
         # After an earlier end date, the phone logs in again by itself
         self.assertEqual(ubus("extend_guest", name="exampleguest", expires=self.in_days(1))["still_online"], 0)

@@ -10,7 +10,7 @@ The lines of a paragraph are not wrapped, as GitHub would show the line breaks i
 - The settings page explains errors where you can see them, and "Reset" brings back the saved settings
 - One shared secret for all access points, instead of one for each
 - Access points can have names, such as "Office". The history of a guest shows them
-- A switch for "This router is an access point", so its address is not needed twice
+- A switch for "This router is an access point". If no other device sends out the guest Wi-Fi, no other access point is needed. PEAPhole says so if the router is in the wrong place, or if the switch was forgotten
 - The network name on the cards has a section of its own. If this router is an access point, it is found automatically or chosen from a list
 - New choices for the validity of a guest: 1 hour and 1 month
 - If settings are missing when you switch on the guest server, the message names them

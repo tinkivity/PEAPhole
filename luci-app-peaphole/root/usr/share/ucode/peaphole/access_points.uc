@@ -91,8 +91,9 @@ export function card_network(settings, networks) {
 export function check_networks(settings, networks) {
 	const problems = [];
 
+	// In the list of the others, or in none. PEAPhole then cannot disconnect devices from it
 	if (!settings.router_is_ap)
-		return problems;
+		return map(uniq(map(own_networks(settings, networks), n => n.ssid)), ssid => ({ kind: 'router_off', network: ssid }));
 
 	for (let network in networks) {
 		const add = kind => push(problems, { kind, network: network.ssid });
@@ -153,6 +154,10 @@ export function check_log(settings, lines, good, now) {
 
 	for (let address, problem in last) {
 		const known = !!find_access_point(settings, address);
+
+		// check_networks() says what to do
+		if (!known && address === settings.listen_addr)
+			continue;
 
 		// Solved in the meantime
 		if (known != (problem.kind == 'secret') || problem.time <= (good[address] ?? 0))

@@ -53,7 +53,8 @@ function labelOf(field) {
 function reasonOf({ reason, field, fields, message }) {
 	switch (reason) {
 	case 'missing':
-		return _('To switch on the guest server, also fill in: %s').format(fields.map(labelOf).join(', '));
+		return _('To switch on the guest server, also fill in: %s').format(fields.map(name => (name == 'aps')
+			? _('Access points (tick "This router is an access point", or add another one)') : labelOf(name)).join(', '));
 	case 'any_address':
 		return _('%s: this address stands for all addresses. Enter a single one.').format(labelOf(field));
 	case 'same_port':
@@ -61,7 +62,7 @@ function reasonOf({ reason, field, fields, message }) {
 	case 'default_days':
 		return _('The default validity must not be longer than the maximum validity.');
 	case 'is_router':
-		return _('This router is in the list of other access points, but is already switched on as an access point.');
+		return _('The list "Other access points" contains this router. Delete it there. The tick at "This router is an access point" is enough.');
 	case 'duplicate':
 		return _('Two access points have the same address.');
 	case 'unreadable':
@@ -138,7 +139,7 @@ return view.extend({
 		s = map.section(form.NamedSection, 'main', 'main', _('Guest server'));
 
 		o = s.option(form.Flag, 'enabled', _('Switched on'),
-			_('Needs the listen address, the shared secret, the server certificate and an access point.'));
+			_('Needs the listen address, the shared secret, the server certificate and at least one access point, which can be this router.'));
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'listen_addr', _('Listen address'),
@@ -186,10 +187,10 @@ return view.extend({
 		o.placeholder = '/etc/peaphole/ca.pem';
 
 		s = map.section(form.NamedSection, 'main', 'main', _('Access points'),
-			_('The devices that send out the guest Wi-Fi. They ask this server whether a login is correct, and it answers only the devices listed here.'));
+			_('The devices that send out the guest Wi-Fi. This can be this router, other devices, or both. Only they may ask this server whether a login is correct.'));
 
 		o = s.option(form.Flag, 'router_is_ap', _('This router is an access point'),
-			_('It sends out the guest Wi-Fi itself.'));
+			_('Tick this if the router sends out the guest Wi-Fi itself. If no other device does, you do not have to add any access point below. PEAPhole does not create the Wi-Fi network: do this under "Network" and "Wireless".'));
 		o.rmempty = false;
 
 		o = s.option(form.Value, 'router_name', _('Name of this access point'), _('Optional, for example "Office". Shown in the history of a guest.'));
@@ -199,6 +200,8 @@ return view.extend({
 		o.retain = true;
 
 		s = map.section(form.TableSection, 'aps', _('Other access points'), [
+			_('Only for other devices that send out the guest Wi-Fi. If only this router does, leave the list empty.'),
+			' ',
 			_('Enter the address of the access point itself, not of a controller. It should be a fixed address.'),
 			' ',
 			_('In the settings of the access point, choose WPA Enterprise, and enter the listen address and the shared secret for two RADIUS servers: authentication with the listen port, and accounting with the accounting port.')
@@ -206,6 +209,8 @@ return view.extend({
 		s.anonymous = true;
 		s.addremove = true;
 		s.addbtntitle = _('Add access point');
+		s.renderSectionPlaceholder = () => E('em', {}, [
+			_('No other access points. None are needed if only this router sends out the guest Wi-Fi.') ]);
 		// JSONMap counts the sections to name a new one, which can be a name in use after a removal
 		s.handleAdd = function(ev) {
 			// Otherwise, the row would be added, but not shown, if there is an error in another field
