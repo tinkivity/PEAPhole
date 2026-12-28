@@ -104,8 +104,9 @@ cards changes too, and devices ask their owners again.
 Open **Services → PEAPhole → Settings** and fill in:
 
 - **Listen address:** the address of this router in the network of the access points, often `192.168.1.1`.
-- **Shared secret:** make up 16 to 64 characters, and write them down for step 3. It is the password between the
-  access points and PEAPhole, and the same for all of them. Guests never see it.
+- **Shared secret:** the password between the access points and PEAPhole, the same for all of them. PEAPhole has
+  already made one up. You need it in step 3, and can come back and look at it with the button next to the
+  field. Guests never see it.
 - **Certificate, private key and CA certificate:** the paths of the three files from step 1:
   `/etc/peaphole/server.pem`, `/etc/peaphole/server.key` and `/etc/peaphole/ca.pem`. The gray text in the empty
   fields is only an example, so type the paths in.
@@ -137,7 +138,7 @@ settings in step 2:
 | Authentication server: port | Listen port, normally 1822 |
 | Accounting server: address | Listen address, the same as above |
 | Accounting server: port | Accounting port, normally 1823 |
-| Shared secret, for both servers | Shared secret. PEAPhole does not show it again |
+| Shared secret, for both servers | Shared secret. The button next to it shows it |
 
 The authentication server checks the logins. The accounting server is told who is connected. Without it, guests
 can log in, but PEAPhole knows only when a guest last did so.
@@ -178,8 +179,9 @@ could do before.
 5. The secrets are shown as dots. Use the button next to them to check that they are right.
 6. Choose "Save", and then "Save & Apply" on the page below.
 
-**Finally,** open PEAPhole's settings again. Check that "This router is an access point" is ticked, choose the new
-network under "Guest card", and save. The cards for your guests then show its name.
+**Finally,** open PEAPhole's settings again. If the secret, an address or a port does not match, a warning at the
+top says so. "This router is an access point" must be ticked. Under "Guest card", "Automatic" now shows the name
+of your new network, which is then on the cards for your guests.
 
 #### Option B: Another device is the access point
 
@@ -188,6 +190,11 @@ network under "Guest card", and save. The cards for your guests then show its na
 3. Enter the values from the table. The servers are often called "RADIUS".
 4. Open PEAPhole's settings again. Check that the list "Other access points" contains the address of this device,
    enter the name of the network under "Guest card", and save. The cards for your guests then show it.
+
+To let PEAPhole disconnect a guest whom you remove, also allow it in the access point. This is called "CoA",
+"DAE", "Dynamic Authorization" or "RFC 5176". The client is the listen address, the port is 3799, and the secret
+is the shared secret. On another OpenWrt router, these are the fields "DAE-Client", "DAE-Port" and "DAE-Secret".
+Without it, the guest cannot log in again, but may stay online until the session ends.
 
 Several access points, for example four that are managed together, all get the same values. In PEAPhole, add
 each of them to the list:
@@ -208,6 +215,20 @@ administrators when the guest was there, and with which device:
 ![The history of a guest](docs/images/history.png)
 
 This data is kept in memory, for 30 days at most, and is gone after a restart of the router.
+
+#### If a phone cannot connect
+
+Look at **Services → PEAPhole** first. Warnings at the top name the usual causes.
+
+| What you see | Likely cause |
+|---|---|
+| The phone asks for the password and then fails at once, without showing a certificate | The access point and PEAPhole do not understand each other: a different shared secret, a wrong address or port, or the access point is not in the list |
+| The phone fails after you accepted the certificate | A wrong user name or password, or the access has ended. "History" shows refused logins |
+| The phone does not find the network | The Wi-Fi network is off. After a new Wi-Fi package, run `/etc/init.d/wpad restart` |
+| LuCI does not offer WPA2-EAP | The Wi-Fi package is still the standard one, or you have not logged in to LuCI again |
+| A phone that was connected before fails after a new certificate | Forget the network on the phone and connect again |
+
+The details are in the system log: `logread | grep -E 'radiusd|hostapd|peaphole'`
 
 ### 4. A login for hosts (optional)
 
@@ -233,9 +254,9 @@ Without the line with `write`, the login can see the list, but no passwords, and
 
 - **The certificate check matters.** MSCHAPv2 is weak by itself. Somebody who imitates your network can
   attack the password of a guest who taps "Trust" without comparing the certificate with the card.
-- **Removing a guest does not end a running session.** New logins fail immediately, but a device that is
-  online can stay until its session ends, after 8 hours by default. The access point must support the
-  RADIUS attribute `Session-Timeout`.
+- **Removing a guest disconnects their devices.** On this router, this always works. Other access points must
+  allow it, see option B. PEAPhole tells you if one did not confirm it. The device can then stay until its session
+  ends, after 8 hours by default. The access point must support the RADIUS attribute `Session-Timeout`.
 - **Backups contain passwords.** `/etc/config/peaphole_guests` has the passwords of the guests in clear
   text, and `/etc/config/peaphole` the shared secrets. Both are part of every backup of the router.
 - **The clock matters.** End dates only work if the time of the router is right. The page shows whether

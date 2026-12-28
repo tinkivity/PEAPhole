@@ -73,7 +73,7 @@ class Guests(Backend):
     def test_extend(self):
         card = self.add("exampleguest", days=1, note="Example")
         end = int(time.time()) + 1800
-        self.assertEqual(ubus("extend_guest", name="exampleguest", expires=end), {"ok": True})
+        self.assertTrue(ubus("extend_guest", name="exampleguest", expires=end)["ok"])
         self.assertEqual(ubus("get_card", name="exampleguest")["card"], {**card, "expires": end})
         self.assertAccepted(login(self.certs, card["name"], card["password"]), timeout=1800)
 
@@ -183,13 +183,13 @@ class Service(Backend):
 
     def test_access_points(self):
         stored = ubus("get_settings")["settings"]
-        self.assertTrue(stored["has_secret"])
         self.assertNotIn("secret", stored)
+        self.assertEqual(ubus("get_secret"), {"secret": SECRET})
         ap = stored["aps"][0]
         self.assertEqual({**ap, "id": ""}, {"id": "", "name": "", "address": HERE, "own_secret": False})
         # Without a new secret, the stored one stays
         aps = [{"id": ap["id"], "name": "Office", "address": HERE}, {"name": "", "address": "192.0.2.0/24"}]
-        self.assertEqual(self.settings(secret="", aps=aps), {"ok": True})
+        self.assertEqual(self.settings(secret=None, aps=aps), {"ok": True})
         card = self.add("exampleguest")
         self.assertAccepted(login(self.certs, card["name"], card["password"]))
         self.assertEqual([ap["name"] for ap in ubus("get_settings")["settings"]["aps"]], ["Office", ""])
@@ -229,11 +229,11 @@ class Service(Backend):
         self.assertEqual(store((SERVER, other), (HERE, SECRET)), (True, [(HERE, True)]))
         self.assertAccepted(login(self.certs, card["name"], card["password"]))
         found = ubus("get_settings")["settings"]
-        self.assertEqual(self.settings(secret="", router_is_ap=True, aps=found["aps"]), {"ok": True})
+        self.assertEqual(self.settings(secret=None, router_is_ap=True, aps=found["aps"]), {"ok": True})
         self.assertAccepted(login(self.certs, card["name"], card["password"]))
         self.assertNotIn(SECRET, json.dumps(ubus("get_settings")))
         # And can then use the shared one
-        self.assertEqual(self.settings(secret="", router_is_ap=True, aps=[{**found["aps"][0], "own_secret": False}]), {"ok": True})
+        self.assertEqual(self.settings(secret=None, router_is_ap=True, aps=[{**found["aps"][0], "own_secret": False}]), {"ok": True})
         self.assertAccepted(login(self.certs, card["name"], card["password"], secret=other))
         self.assertNotIn(SECRET, ssh("cat /etc/config/peaphole"))
 
@@ -243,7 +243,8 @@ class Service(Backend):
             f"config wifi-iface\n\toption mode '{mode}'\n\toption ssid '{ssid}'\n\toption encryption '{encryption}'\n"
             for ssid, mode, encryption in [("Guests B", "ap", "wpa2"), ("Guests A", "ap", "wpa3-mixed"), ("Guests A", "ap", "wpa2+ccmp"),
                                            ("Home", "ap", "psk2"), ("Open", "ap", "none"), ("Uplink", "sta", "wpa2")]))
-        self.assertEqual(ubus("get_settings")["networks"], ["Guests A", "Guests B"])
+        found = ubus("get_settings")
+        self.assertEqual((found["networks"], found["automatic"]), (["Guests A", "Guests B"], ""))
 
     def test_switch_off(self):
         card = self.add("exampleguest")
@@ -252,7 +253,7 @@ class Service(Backend):
         self.assertNotIn(":1822 ", ssh("netstat -lnu"))
         self.assertError(ubus("add_guest", name="another", expires=self.in_days(1)), "disabled")
         self.assertEqual(ubus("get_card", name="exampleguest")["card"]["password"], card["password"])
-        self.assertEqual(ubus("remove_guest", name="exampleguest"), {"ok": True})
+        self.assertTrue(ubus("remove_guest", name="exampleguest")["ok"])
         self.assertEqual(guest_names(), [])
         self.assertEqual(self.settings(), {"ok": True})
         self.assertRejected(login(self.certs, card["name"], card["password"]))

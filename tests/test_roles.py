@@ -35,7 +35,10 @@ class Roles(RouterTest):
         listed = self.call("list_guests")[1]["guests"][0]
         self.assertEqual((listed["expires"], listed["online"], listed["last_seen"]), (end + 60, 0, 0))
         self.assertEqual(self.call("get_status")[1]["running"], True)
-        self.assertEqual(self.call("remove_guest", name="exampleguest"), (OK, {"ok": True}))
+        status, result = self.call("remove_guest", name="exampleguest")
+        self.assertEqual(status, OK)
+        # Nothing about devices and access points
+        self.assertEqual({**result, "until": 0}, {"ok": True, "still_online": 0, "until": 0})
 
     def test_10_no_administrator_methods(self):
         before = ssh("sha256sum /etc/config/*")

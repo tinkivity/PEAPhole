@@ -1,12 +1,19 @@
 import { expect, test } from '@playwright/test';
-import { logInToSettings, openGuests, openSettings, resetRouter, saveSettings } from './helpers.ts';
+import { addGuest, logInToSettings, openGuests, openSettings, resetRouter, saveSettings } from './helpers.ts';
 
 test.beforeEach(({ page }) => resetRouter(page));
 
 test('settings are saved, and refused ones are explained', async ({ page }) => {
 	const errors = await logInToSettings(page);
 	await expect(page.locator('input[value="192.0.2.10"]')).toBeVisible();
-	expect(await page.content()).not.toContain('Example-Secret');
+
+	// The secret is hidden, until the button next to it is used
+	const secret = page.locator('#cbi-json-main-secret input');
+
+	await expect(secret).toHaveAttribute('type', 'password');
+	await page.locator('#cbi-json-main-secret button').click();
+	await expect(secret).toHaveAttribute('type', 'text');
+	await expect(secret).toHaveValue('Example-Secret-0123456789');
 
 	// Refused by the router
 	await page.getByLabel('CA certificate').fill('/etc/peaphole/other-ca.pem');
@@ -60,7 +67,7 @@ test('this router as the access point, and the name on the cards', async ({ page
 	// This router: its own networks with WPA Enterprise, and the old value
 	await router.setChecked(true);
 	await expect(text).toBeHidden();
-	await expect(list.locator('option')).toHaveText([ 'Not chosen', 'Example Guest', 'Example Elsewhere (not found on this router)' ]);
+	await expect(list.locator('option')).toHaveText([ 'Automatic (Example Guest)', 'Example Guest', 'Example Elsewhere (not found on this router)' ]);
 	await list.selectOption('Example Guest');
 	await page.getByLabel('Name of this access point').fill('Hall');
 
@@ -71,13 +78,55 @@ test('this router as the access point, and the name on the cards', async ({ page
 	await expect(list).toHaveValue('Example Guest');
 	await expect(page.getByLabel('Name of this access point')).toHaveValue('Hall');
 
-	// The guest server does not need the name, but the cards do
-	await list.selectOption({ label: 'Not chosen' });
+	// Without a choice, the cards show the network that uses this server
+	await list.selectOption({ label: 'Automatic (Example Guest)' });
 	await saveSettings(page);
+	await expect(list).toHaveValue('');
 	await openGuests(page);
-	await expect(page.locator('#peaphole-guests')).toContainText('The cards do not show the name of the Wi-Fi network yet.');
-	await expect(page.locator('#peaphole-guests')).toContainText('Running');
+	await expect(page.locator('#peaphole-guests')).not.toContainText('The cards do not show');
+	await addGuest(page, 'exampleguest', '1 day');
+	await expect(page.locator('.peaphole-card')).toContainText('Example Guest');
 	expect(errors).toEqual([]);
+});
+
+test('settings before the Wi-Fi network exists', async ({ page }) => {
+	await page.route('**/ubus/**', async route => {
+		const response = await route.fetch();
+		const body = await response.json();
+
+		for (const answer of [ body ].flat())
+			if (answer.result?.[1]?.networks)
+				Object.assign(answer.result[1], { networks: [], automatic: '' });
+
+		await route.fulfill({ response, json: body });
+	});
+	await resetRouter(page, { settings: { ssid: '', router_is_ap: true } });
+	await logInToSettings(page);
+
+	const list = page.locator('#cbi-json-main-ssid_router select');
+
+	await expect(list.locator('option')).toHaveText([ 'Automatic: the network that uses this server' ]);
+	await expect(page.locator('#cbi-json-main-ssid_router')).toContainText('You can save without it');
+	await page.getByLabel('Session length (hours)').fill('5');
+	await saveSettings(page);
+	await expect(page.getByLabel('Session length (hours)')).toHaveValue('5');
+});
+
+test('a new secret', async ({ page }) => {
+	await resetRouter(page, { settings: { enabled: false, secret: '' } });
+	await logInToSettings(page);
+
+	const secret = page.locator('#cbi-json-main-secret input');
+	const first = await secret.inputValue();
+
+	expect(first).toMatch(/^[A-Za-z0-9_-]{24}$/);
+	await page.getByRole('button', { name: 'Generate a new secret' }).click();
+	const second = await secret.inputValue();
+
+	expect(second).toMatch(/^[A-Za-z0-9_-]{24}$/);
+	expect(second).not.toBe(first);
+	await saveSettings(page);
+	await expect(secret).toHaveValue(second);
 });
 
 test('switching the server off is shown to hosts', async ({ page }) => {

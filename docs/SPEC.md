@@ -149,10 +149,10 @@ The card has a print layout. It is created in the browser and never stored as a 
 ### 6.4 Extend and remove
 
 - Extend: choose a new end date. The password stays the same. An earlier date is allowed, a date in
-  the past is not.
-- Remove: asks for confirmation. New logins fail immediately.
-- The page says if the guest is online at the moment, and that a device that is already online can stay
-  connected until its session ends.
+  the past is not. After an earlier date, devices are disconnected. They log in again by themselves and get
+  the new end.
+- Remove: asks for confirmation, and says if the guest is online at the moment. New logins fail immediately,
+  and all devices are disconnected, see section 6.8.
 - Expired guests are deleted by a daily task after a configurable number of days.
 
 ### 6.5 Status
@@ -161,6 +161,7 @@ The card has a print layout. It is created in the browser and never stored as a 
 - Whether the last configuration check succeeded. This is about the saved configuration. A change
   that was refused is reported to the person who made it, and leaves the status as it was.
 - Whether access points have reported connections since the router started.
+- For administrators: problems with access points, see section 6.9.
 - When the server certificate expires, with a warning 60 days before.
 - Whether the system clock is synchronized. OpenWrt's NTP client reports it through hotplug events
   about every 11 minutes. Without such a report, for example with another NTP client, the page says
@@ -174,7 +175,8 @@ The card has a print layout. It is created in the browser and never stored as a 
 | Listen address | `listen_addr` | empty | IPv4 or IPv6 address |
 | Listen port | `listen_port` | 1822 | 1 to 65535 |
 | Accounting port, for the reports of access points | `acct_port` | 1823 | 1 to 65535, not the listen port |
-| Shared secret, the same for all access points | `secret` | empty | 16 to 64 characters, see section 7 |
+| Disconnect port of other access points | `disconnect_port` | 3799 | 1 to 65535 |
+| Shared secret, the same for all access points | `secret` | empty. The page suggests a random one | 16 to 64 characters, see section 7 |
 | This router is an access point | `router_is_ap` | off | |
 | Its name, optional | `router_name` | empty | Up to 64 bytes |
 | Other access points: name (optional) and address | sections `ap` | none | Address or subnet |
@@ -186,12 +188,15 @@ The card has a print layout. It is created in the browser and never stored as a 
 | Delete expired guests after | `retention_days` | 30 days | 0 to 365 |
 
 Incomplete settings can be saved while the server is switched off. Switching it on needs all of them,
-except names and the network name. Without the latter, the guest page shows a warning.
+except names and the network name. The shared secret is hidden, and a button shows it.
 On saving with the server switched on, PEAPhole checks that the certificate is valid now, belongs to
 the key and was issued by the CA.
 
 If this router is an access point, the listen address is allowed to ask, and the network name is chosen from
 the router's own networks with WPA Enterprise. Otherwise it is typed. PEAPhole only reads the Wi-Fi settings.
+If nothing is chosen, the cards show the router's only network that uses the guest server. So the settings can
+be saved before the network exists, and a new name of the network appears by itself. If there is no such network
+or there are several, the guest page shows a warning.
 
 Up to version 0.2, every access point had a secret, and the router was one of them. Such settings are
 converted when they are read, and stored in the new form with the next change. An access point whose secret
@@ -219,6 +224,29 @@ Without these reports, everything else works, and only the time of the last logi
   next update. Removing a guest deletes the history.
 - **Limits:** 30 days, 100 connections and 20 refused logins per guest, 2000 entries in total. Refused
   logins of one device within ten minutes are one entry. Unknown names are not stored.
+
+### 6.8 Disconnecting
+
+- **This router:** through the ubus objects `hostapd.*` of its own Wi-Fi service, only in the network of the
+  connection. Nothing has to be set up. PEAPhole checks that the device is gone.
+- **Other access points:** a Disconnect-Request (RFC 5176) with the address of the device, the ID of the session,
+  the time and a `Message-Authenticator`, from the listen address and with the shared secret. All access points
+  are asked at the same time, twice, for one second each. Only a genuine answer counts. "Session not found" means
+  that the device is gone.
+- Also devices without reports are asked for, if their last login is within the session length.
+- If a device may still be online, the page says so, and until when at most. The device and the access point are
+  only in the system log, as hosts must not see them.
+
+### 6.9 Problems with access points
+
+For administrators, on both pages:
+
+- An access point uses a different shared secret, or is not in the list. FreeRADIUS writes this to the system
+  log, which PEAPhole reads. Only messages of the last hour count that are newer than the last correct message of
+  this access point. Only the beginning of a line is compared, as names of users can contain anything. At most
+  five unknown addresses are shown.
+- The Wi-Fi settings of this router do not match: server, port or secret for logins or reports, or the network on
+  the cards does not exist. This is noticed before a phone tries to log in.
 
 ## 7. FreeRADIUS details
 
@@ -293,17 +321,19 @@ ubus object `luci.peaphole`:
 | `list_guests` | Host | | `guests`: `name`, `note`, `expires`, `online` (number of devices), `last_seen` (0 if unknown). No passwords. `reports`: whether access points send any |
 | `get_connections` | Administrator | `name` | `connections`: `kind` (`session`, `login`, `refused`), `start`, `end` (0 while online), `device`, `device_name`, `ap`, `ap_name`, `router` (if it is this router), `network`, `downloaded`, `uploaded`, `reason`, `count` |
 | `add_guest` | Host | `name`, `expires`, `note` | `card` |
-| `extend_guest` | Host | `name`, `expires` | `ok` |
-| `remove_guest` | Host | `name` | `ok` |
+| `extend_guest` | Host | `name`, `expires` | `ok`. After an earlier date also `still_online` (number of devices that may be) and `until` |
+| `remove_guest` | Host | `name` | `ok`, `still_online`, `until` |
 | `get_card` | Host | `name` | `card` |
 | `get_status` | Host | | Status from section 6.5, the router's time, the network name, default and maximum validity |
-| `get_settings` | Administrator | | `settings`, for the secret only `has_secret`. `networks`: the router's networks with WPA Enterprise |
+| `get_settings` | Administrator | | `settings` without the shared secret. `networks`: the router's networks with WPA Enterprise. `automatic`: the one that is used if none is chosen |
+| `get_secret` | Administrator, write | | `secret` |
+| `get_problems` | Administrator | | `problems`: `kind`, and depending on it `network` or `ap`, `ap_name`, `router`, `time` |
 | `set_settings` | Administrator | `settings` | `ok` |
 
 - `expires` is a Unix timestamp. The latest allowed value is the maximum validity plus one day, so
   that a chosen date can include its whole last day in every time zone.
 - `card`: `ssid`, `name`, `password`, `expires`, `cert_name`, `cert_fingerprint`.
-- An empty `secret` in `set_settings` keeps the stored one. An access point has `id`, `name`, `address` and
+- Settings that are not given to `set_settings` stay as they are. An access point has `id`, `name`, `address` and
   `own_secret`, which keeps the different secret stored for that `id`.
 - `expires` must fit into 32 bits, as ubus transports it that way. This is enough until 2038.
 - An error is `{ "error": "<code>", "message": "<English text>" }`. The page shows its own translated
@@ -330,7 +360,8 @@ ubus object `luci.peaphole`:
   expired session. All other UCI files stay closed, also to `uci.get`.
 - LuCI's own "Log out" needs the group `luci-base`, which can list all directories. PEAPhole has its own
   menu entry for it instead, which the guest page shows to those who lack the other one.
-- `get_card` is in the write part of the host group, so a read-only login sees no passwords.
+- `get_card` is in the write part of the host group, and `get_secret` in that of the administrators, so a
+  read-only login sees no passwords and no secret.
 - The README documents how to create a restricted LuCI login.
 - Files with passwords or secrets have mode 0600.
 - Passwords and shared secrets never appear in logs, process arguments, error messages or URLs.
@@ -343,7 +374,7 @@ ubus object `luci.peaphole`:
   required minimum, and FreeRADIUS advises against TLS 1.3 for EAP by default, as clients differ.
 - PEAPhole does not open any firewall port.
 - The README explains the known limits: MSCHAPv2 is weak without certificate checking on the device,
-  router backups contain the guest passwords, and removing a guest does not end a running session.
+  router backups contain the guest passwords, and other access points must allow PEAPhole to disconnect devices.
 
 ## 10. Quality requirements
 
@@ -383,6 +414,10 @@ package has no compiled code, so it is the same on both.
 | 16 | Reports with line breaks and other control characters, or a wrong shared secret | No false entry |
 | 17 | Reports while guests are added | None is lost |
 | 18 | A guest is removed and added again while the device is still connected | The new guest has no history |
+| 19 | Remove a guest whose device is online, on this router and on another access point | Offline, and new logins are refused |
+| 20 | An access point refuses, does not answer, or answers with a wrong secret | The page says that the guest may still be online |
+| 21 | An access point with a wrong secret, or one that is not in the list | The page names it, until it is solved |
+| 22 | Settings of version 0.2 | They go on working, and can be changed |
 
 Tested on real hardware on 2026-12-27, with an OpenWrt One that was also the access point, and an iPhone:
 login, comparing the certificate with the card, reconnecting, and going offline when the access ends.
@@ -407,8 +442,9 @@ OpenWrt SDK, and the QEMU tests.
 
 A version tag makes the workflow publish the tested package as a GitHub release.
 
-Ideas for later: end a running session immediately with a standard RADIUS Disconnect-Request (RFC 5176),
-which works with hostapd **(verified)**, a card in several languages, a limit on devices per guest.
+9. 0.3.0: setup, disconnecting and problems with access points, tests 19 to 22 pass.
+
+Ideas for later: a card in several languages, a limit on devices per guest.
 
 ## 13. Decisions
 

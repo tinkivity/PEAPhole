@@ -1,5 +1,5 @@
-const luci = [ 'view', 'dom', 'form', 'poll', 'rpc', 'ui', 'E', 'L', '_' ];
-const browser = [ 'window', 'document' ];
+const luci = [ 'baseclass', 'problems', 'view', 'dom', 'form', 'poll', 'rpc', 'ui', 'E', 'L', '_' ];
+const browser = [ 'window', 'document', 'crypto' ];
 
 export default [
 	{ ignores: [ 'node_modules/', 'build/' ] },

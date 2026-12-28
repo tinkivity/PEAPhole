@@ -19,6 +19,8 @@ WEB = f"http://127.0.0.1:{PORT}"
 GUEST_PORT = PORT + 2
 OTHER_PORT = PORT + 3
 REPORT_PORT = PORT + 4
+# Here, a test can play an access point that receives requests to disconnect devices
+DISCONNECT_PORT = PORT + 5
 SECRET = "Example-Secret-0123456789"
 # QEMU shows connections from this computer as this address
 HERE = "192.168.1.2"
@@ -114,6 +116,7 @@ SETTINGS = {
     "listen_addr": SERVER,
     "listen_port": 1822,
     "acct_port": 1823,
+    "disconnect_port": 3799,
     "cert": "/etc/peaphole/server.pem",
     "key": "/etc/peaphole/server.key",
     "ca": "/etc/peaphole/ca.pem",
@@ -220,7 +223,8 @@ class RouterTest(unittest.TestCase):
         self.assertEqual(result.get("error"), code, result)
 
     def settings(self, **changes):
-        return ubus("set_settings", settings={**SETTINGS, **changes})
+        """Without a value (None), a setting stays as it is."""
+        return ubus("set_settings", settings={name: value for name, value in {**SETTINGS, **changes}.items() if value is not None})
 
     def in_days(self, days):
         return int(time.time() + days * 86400)

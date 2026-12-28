@@ -3,12 +3,12 @@
 		"description": "PEAPhole: settings and connections (administrator)",
 		"read": {
 			"ubus": {
-				"luci.peaphole": [ "get_settings", "get_connections" ]
+				"luci.peaphole": [ "get_settings", "get_connections", "get_problems" ]
 			}
 		},
 		"write": {
 			"ubus": {
-				"luci.peaphole": [ "set_settings" ]
+				"luci.peaphole": [ "set_settings", "get_secret" ]
 			}
 		}
 	},

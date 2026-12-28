@@ -71,7 +71,7 @@ sed -i '1i other Cleartext-Password := "other-password"' /etc/freeradius3/mods-c
 
     def test_6_removed_guest(self):
         self.assertAccepted(login(self.certs, "example.guest_2-b", PASSWORD))
-        self.assertEqual(ubus("remove_guest", name="example.guest_2-b"), {"ok": True})
+        self.assertTrue(ubus("remove_guest", name="example.guest_2-b")["ok"])
         self.assertRejected(login(self.certs, "example.guest_2-b", PASSWORD))
         self.assertAccepted(login(self.certs, "exampleguest", PASSWORD))
 

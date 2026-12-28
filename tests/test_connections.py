@@ -50,7 +50,7 @@ class Connections(Backend):
         found = connections()
         self.assertEqual(len(found), 1, found)
         self.assertEqual({key: found[0][key] for key in found[0] if key != "start"}, {
-            "kind": "session", "end": 0, "device": OLD_DEVICE, "device_name": "Example-iPhone", "ap": HERE, "ap_name": "",
+            "kind": "session", "end": 0, "device": OLD_DEVICE, "device_name": "Example-iPhone", "ap": HERE, "ap_name": "", "router": False,
             "network": "Example Guest", "downloaded": "4000000000", "uploaded": "1000", "reason": "", "count": 1})
 
         self.assertTrue(report(STOP, seconds=2, **same))
@@ -75,7 +75,7 @@ class Connections(Backend):
         found = connections()
         self.assertEqual([(c["kind"], c["reason"], c["count"]) for c in found], [("refused", "password", 2)])
         self.assertEqual(guest()["last_seen"], 0)
-        self.assertEqual(ubus("extend_guest", name="exampleguest", expires=int(time.time()) + 2), {"ok": True})
+        self.assertTrue(ubus("extend_guest", name="exampleguest", expires=int(time.time()) + 2)["ok"])
         time.sleep(3)
         self.assertRejected(self.log_in())
         self.assertEqual(connections()[0]["reason"], "expired")
@@ -112,7 +112,7 @@ class Connections(Backend):
         old = {"user": done.user, "guest_class": done.guest_class}
         report(START, **old)
         self.assertEqual(guest()["online"], 1)
-        self.assertEqual(ubus("remove_guest", name="exampleguest"), {"ok": True})
+        self.assertTrue(ubus("remove_guest", name="exampleguest")["ok"])
         self.assertError(ubus("get_connections", name="exampleguest"), "not_found")
         self.card = self.add("exampleguest")
         # The device of the earlier guest is still connected

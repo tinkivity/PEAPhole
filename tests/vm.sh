@@ -20,7 +20,7 @@ CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/peaphole-tests
 DIR=$(cd "$(dirname "$0")/.." && pwd)/build/vm/$NAME
 PACKAGES="openssl-util freeradius3-default freeradius3-mod-eap freeradius3-mod-eap-peap
 	freeradius3-mod-eap-mschapv2 freeradius3-mod-mschap freeradius3-mod-files freeradius3-mod-expiration
-	freeradius3-mod-linelog"
+	freeradius3-mod-linelog ucode-mod-digest ucode-mod-socket"
 
 case $ARCH in
 	x86_64)

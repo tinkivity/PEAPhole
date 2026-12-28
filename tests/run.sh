@@ -6,7 +6,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
 # The slowest first
-GROUPS_ALL=(package.Package wifi.Wifi connections.Connections backend.Guests guest_server.GuestServer backend.Service ui backend.Failures roles.Roles)
+GROUPS_ALL=(package.Package wifi.Wifi connections.Connections access_points.AccessPoints backend.Guests guest_server.GuestServer backend.Service ui backend.Failures roles.Roles)
 WANTED=("$@")
 [ $# -gt 0 ] || WANTED=("${GROUPS_ALL[@]}")
 LOGS=build/test-logs

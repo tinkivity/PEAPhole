@@ -3,20 +3,29 @@
 'require form';
 'require rpc';
 'require ui';
+'require peaphole.problems as problems';
 
 const callGetSettings = rpc.declare({ object: 'luci.peaphole', method: 'get_settings', reject: true });
+const callGetSecret = rpc.declare({ object: 'luci.peaphole', method: 'get_secret', reject: true });
 const callSetSettings = rpc.declare({
 	object: 'luci.peaphole', method: 'set_settings', params: [ 'settings' ], reject: true
 });
 
 const TEXTS = [ 'listen_addr', 'secret', 'router_name', 'cert', 'key', 'ca' ];
-const NUMBERS = [ 'listen_port', 'acct_port', 'default_days', 'max_days', 'session_hours', 'retention_days' ];
+const NUMBERS = [ 'listen_port', 'acct_port', 'disconnect_port', 'default_days', 'max_days', 'session_hours', 'retention_days' ];
 
 // The same rule as is_secret() in the backend. Not a regular expression, as that would confuse the
 // scanner for translations
 function isSecret(value) {
 	return value.length >= 16 && value.length <= 64 &&
 		[ ...value ].every(c => c > ' ' && c <= '~' && ![ '"', '\'', '\\', '`', '$' ].includes(c));
+}
+
+// 24 characters out of 64, which is 144 bits
+function makeSecret() {
+	const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+	return Array.from(crypto.getRandomValues(new Uint8Array(24)), byte => characters[byte % 64]).join('');
 }
 
 function errorText(result) {
@@ -40,12 +49,18 @@ return view.extend({
 	handleSaveApply: null,
 
 	load() {
-		return callGetSettings();
+		return Promise.all([
+			callGetSettings(),
+			problems.load(),
+			// Who cannot change the settings does not see the secret either
+			L.hasViewPermission() ? callGetSecret() : {}
+		]);
 	},
 
-	render(result) {
+	render([ result, found, { secret } ]) {
 		const { aps, ...main } = result.settings;
 		const networks = result.networks ?? [];
+		const readonly = !L.hasViewPermission();
 		let added = 0;
 		let s, o;
 
@@ -55,13 +70,14 @@ return view.extend({
 		// Two fields for the same setting: a list if this router has the network, otherwise text
 		main.ssid_router = main.ssid;
 		main.ssid_other = main.ssid;
+		main.secret = secret || (readonly ? '' : makeSecret());
 
 		const map = new form.JSONMap({
 			main,
 			aps: aps.map(ap => ({ '.name': ap.id, name: ap.name, address: ap.address, own_secret: ap.own_secret ? '1' : '0' }))
 		}, _('PEAPhole settings'), _('A guest server of its own checks the logins to the guest Wi-Fi. It does not change other RADIUS settings on this router.'));
 
-		map.readonly = !L.hasViewPermission();
+		map.readonly = readonly;
 
 		s = map.section(form.NamedSection, 'main', 'main', _('Guest server'));
 
@@ -74,11 +90,20 @@ return view.extend({
 		o.datatype = 'ipaddr("nomask")';
 
 		o = s.option(form.Value, 'secret', _('Shared secret'),
-			_('The password between the access points and this server. Make one up here, and enter the same one in the settings of the Wi-Fi network. Guests never see it.'));
+			secret || readonly
+				? _('The password between the access points and this server. Copy it to the settings of the Wi-Fi network. Guests never see it.')
+				: _('The password between the access points and this server. This one is new and random. Save it, and copy it to the settings of the Wi-Fi network. Guests never see it.'));
 		o.password = true;
-		o.placeholder = main.has_secret ? _('Set, not shown') : _('16 to 64 characters');
+		o.placeholder = readonly ? _('Not shown') : _('16 to 64 characters');
 		o.validate = (section_id, value) => !value || isSecret(value) ||
 			_('16 to 64 characters, without spaces, quotes, backslash, backtick and $');
+
+		o = s.option(form.Button, 'new_secret', ' ',
+			_('Afterwards, all access points need the new one, too.'));
+		o.inputtitle = _('Generate a new secret');
+		o.onclick = () => {
+			map.lookupOption('secret', 'main')[0].getUIElement('main').setValue(makeSecret());
+		};
 
 		o = s.option(form.Value, 'listen_port', _('Listen port'), _('UDP. Another RADIUS server often uses 1812.'));
 		o.datatype = 'port';
@@ -86,6 +111,11 @@ return view.extend({
 
 		o = s.option(form.Value, 'acct_port', _('Accounting port'),
 			_('UDP. Access points report here who is connected.'));
+		o.datatype = 'port';
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'disconnect_port', _('Disconnect port'),
+			_('UDP. Other access points are asked here to disconnect a guest who was removed. They must allow it, often under the name "CoA", "DAE" or "RFC 5176". This router needs no setting for it.'));
 		o.datatype = 'port';
 		o.rmempty = false;
 
@@ -145,8 +175,9 @@ return view.extend({
 
 		o = s.option(form.ListValue, 'ssid_router', _('Network name (SSID)'), networks.length
 			? _('The networks of this router with WPA Enterprise.')
-			: _('This router has no network with WPA Enterprise yet. Create it under "Network" and "Wireless", then choose it here.'));
-		o.value('', _('Not chosen'));
+			: _('This router has no network with WPA Enterprise yet. You can save without it: with "Automatic", the cards show its name as soon as you create it under "Network" and "Wireless".'));
+		o.value('', result.automatic
+			? _('Automatic (%s)').format(result.automatic) : _('Automatic: the network that uses this server'));
 		networks.forEach(name => o.value(name));
 
 		if (main.ssid && !networks.includes(main.ssid))
@@ -179,7 +210,7 @@ return view.extend({
 
 		this.map = map;
 
-		return map.render();
+		return map.render().then(node => E('div', {}, [ problems.render(found), node ]));
 	},
 
 	handleSave() {

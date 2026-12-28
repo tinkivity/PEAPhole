@@ -4,6 +4,7 @@
 
 import { connect } from 'ubus';
 import * as fs from 'fs';
+import { list_access_points } from 'peaphole.access_points';
 import { check_settings } from 'peaphole.validate';
 import { REPORT_INTERVAL, guest_key } from 'peaphole.sessions';
 
@@ -262,8 +263,7 @@ function prepare(settings, guests) {
 
 	const revision = `conf.${time()}.${clock(true)[1]}`;
 	const directory = `${RUN}/${revision}`;
-	const clients = map([ ...(settings.router_is_ap ? [ { address: settings.listen_addr } ] : []), ...settings.aps ],
-		ap => ({ address: ap.address, secret: length(ap.secret) ? ap.secret : settings.secret }));
+	const clients = list_access_points(settings);
 	const scope = { settings, clients, guests, cert, quote, guest_key, REPORT_INTERVAL };
 
 	fs.mkdir(directory, 0700);

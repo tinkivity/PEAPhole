@@ -35,7 +35,7 @@ test('a guest from adding to removing', async ({ page }) => {
 	await expect(row).toContainText('11:59 PM');
 
 	await row.getByRole('button', { name: 'Remove exampleguest' }).click();
-	await expect(page.locator('.modal')).toContainText('can stay connected');
+	await expect(page.locator('.modal')).toContainText('cannot log in again');
 	await page.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
 	await expect(row).toBeVisible();
 	await row.getByRole('button', { name: 'Remove exampleguest' }).click();

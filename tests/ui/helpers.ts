@@ -46,18 +46,27 @@ async function call(page: Page, session: string, object: string, method: string,
 	return (await response.json()).result?.[1];
 }
 
+function python(code: string): void {
+	execFileSync('python3', [ '-c', `from router import *; ${code}` ], { env: { ...process.env, PYTHONPATH: 'tests' } });
+}
+
 // Reports a connection like an access point. The words are the arguments of report() in tests/router.py
 export function report(words: string): void {
-	const code = `from router import *; assert report(${words}), "no answer"`;
+	python(`assert report(${words}), "no answer"`);
+}
 
-	execFileSync('python3', [ '-c', code ], { env: { ...process.env, PYTHONPATH: 'tests' } });
+// Like an access point that has a different shared secret
+export function refuse(): void {
+	python('assert not report(START, secret="Another-Secret-0123456789"), "accepted"');
 }
 
 // The access point that sends these reports
 export const REPORTER = { name: 'Bedroom', address: '192.168.1.2' };
 
 // One access point and no guests, also after a test that failed
-export async function resetRouter(page: Page, ...more: { name: string; address: string }[]): Promise<void> {
+export async function resetRouter(page: Page, { more = [], settings = {} }: {
+	more?: { name: string; address: string }[]; settings?: Record<string, unknown>;
+} = {}): Promise<void> {
 	const session = (await call(page, '0'.repeat(32), 'session', 'login', { username: ROOT.name, password: ROOT.password })).ubus_rpc_session;
 
 	for (const guest of (await call(page, session, 'luci.peaphole', 'list_guests', {})).guests)
@@ -65,7 +74,7 @@ export async function resetRouter(page: Page, ...more: { name: string; address: 
 
 	const result = await call(page, session, 'luci.peaphole', 'set_settings', { settings: {
 		enabled: true, session_hours: 8, secret: 'Example-Secret-0123456789', ssid: 'Example Guest', router_is_ap: false,
-		router_name: '', aps: [ { name: 'Office', address: '192.0.2.10' }, ...more ]
+		router_name: '', aps: [ { name: 'Office', address: '192.0.2.10' }, ...more ], ...settings
 	} });
 	expect(result).toEqual({ ok: true });
 }

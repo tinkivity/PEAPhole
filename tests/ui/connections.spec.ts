@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { HOST, REPORTER, addGuest, guestRow, logIn, logInToGuests, openPhone, report, resetRouter } from './helpers.ts';
+import { HOST, REPORTER, addGuest, guestRow, logIn, logInToGuests, openPhone, refuse, report, resetRouter } from './helpers.ts';
 
-test.beforeEach(({ page }) => resetRouter(page, REPORTER));
+test.beforeEach(({ page }) => resetRouter(page, { more: [ REPORTER ] }));
 
 test('who is online, and the connections of a guest', async ({ baseURL, browser, page }) => {
 	// It waits for the page to refresh by itself
@@ -60,6 +60,37 @@ test('who is online, and the connections of a guest', async ({ baseURL, browser,
 	report('ACCESS_POINT_OFF, session=None, device=None, radio=None');
 	await expect(row).toContainText('Last seen', { timeout: 15_000 });
 	expect(errors).toEqual([]);
+});
+
+test('a guest who cannot be disconnected', async ({ page }) => {
+	await logInToGuests(page);
+	await addGuest(page, 'exampleguest', '1 week');
+	await page.locator('.peaphole-card').getByRole('button', { name: 'Close' }).click();
+	// Nothing answers there
+	report('START, user="exampleguest"');
+	await guestRow(page, 'exampleguest').getByRole('button', { name: 'Remove exampleguest' }).click();
+	await page.locator('.modal').getByRole('button', { name: 'Remove' }).click();
+
+	const dialog = page.locator('.modal');
+
+	await expect(dialog).toContainText('exampleguest is removed and cannot log in again.', { timeout: 15_000 });
+	await expect(dialog).toContainText('did not confirm that it disconnected the device');
+	await dialog.getByRole('button', { name: 'Close' }).click();
+	await expect(guestRow(page, 'exampleguest')).toHaveCount(0);
+});
+
+test('problems with access points are shown to administrators', async ({ baseURL, browser, page }) => {
+	refuse();
+	await logInToGuests(page);
+	await expect(page.locator('.peaphole-problems')).toContainText('Access point Bedroom (192.168.1.2) uses a different shared secret');
+
+	const phone = await openPhone(browser, baseURL);
+	const errors = await logIn(phone, HOST);
+
+	await expect(phone.getByRole('heading', { name: 'Guests' })).toBeVisible();
+	await expect(phone.locator('#peaphole-guests')).not.toContainText('shared secret');
+	expect(errors).toEqual([]);
+	report('START, user="nobody"');
 });
 
 test('the connections fit on a phone', async ({ baseURL, browser }) => {

@@ -22,7 +22,9 @@ LUCI_DEPENDS:= \
 	+freeradius3-mod-expiration \
 	+freeradius3-mod-files \
 	+freeradius3-mod-linelog \
-	+freeradius3-mod-mschap
+	+freeradius3-mod-mschap \
+	+ucode-mod-digest \
+	+ucode-mod-socket
 
 define Package/luci-app-peaphole/conffiles
 /etc/config/peaphole

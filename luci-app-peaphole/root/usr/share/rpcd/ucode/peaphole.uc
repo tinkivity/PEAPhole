@@ -35,6 +35,12 @@ return {
 		get_settings: {
 			call: () => api.get_settings()
 		},
+		get_secret: {
+			call: () => api.get_secret()
+		},
+		get_problems: {
+			call: () => api.get_problems()
+		},
 		set_settings: {
 			args: { settings: {} },
 			call: request => api.set_settings(request.args.settings)

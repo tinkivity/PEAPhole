@@ -30,7 +30,8 @@ export function guest_key(guest) {
 };
 
 export function empty() {
-	return { reports: false, updating: {}, connections: [] };
+	// "good" has the time of the last message of each access point
+	return { reports: false, updating: {}, good: {}, connections: [] };
 };
 
 function number(text) {
@@ -205,6 +206,8 @@ export function apply_events(data, text, guests) {
 		if (!event)
 			continue;
 
+		data.good[event.ap] = max(data.good[event.ap] ?? 0, number(split(line, '\t', 2)[0]));
+
 		const report = event.type in [ 'Start', 'Interim-Update', 'Stop' ];
 
 		if (report)
@@ -267,7 +270,7 @@ export function clean(data, guests, session_hours, now) {
 
 function load() {
 	try {
-		return json(fs.readfile(STORE));
+		return { ...empty(), ...json(fs.readfile(STORE)) };
 	}
 	catch (e) {
 		return empty();
@@ -322,6 +325,14 @@ export function collect(guests, session_hours) {
 function is_online(connection) {
 	return connection.kind == 'session' && !connection.end;
 }
+
+// The connections of a guest that may exist, also those that an access point does not report
+export function possible_connections(data, guest, session_hours, now) {
+	const key = guest_key(guest);
+
+	return filter(data.connections, c => c.guest === key &&
+		(is_online(c) || (c.kind == 'login' && now - c.seen < session_hours * 3600)));
+};
 
 // For the list: how many devices are online, and when the guest was seen last
 export function summary(data, guest) {

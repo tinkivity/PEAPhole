@@ -4,6 +4,7 @@
 'require poll';
 'require rpc';
 'require ui';
+'require peaphole.problems as problems';
 
 const callListGuests = rpc.declare({ object: 'luci.peaphole', method: 'list_guests', reject: true });
 const callGetStatus = rpc.declare({ object: 'luci.peaphole', method: 'get_status', reject: true });
@@ -149,24 +150,29 @@ return view.extend({
 	handleReset: null,
 
 	load() {
-		return Promise.all([ callListGuests(), callGetStatus(), ui.menu.load() ]);
+		return ui.menu.load().then(menu => {
+			// Only administrators see the settings, the connections and problems with access points
+			this.isAdministrator = !!menu?.children?.admin?.children?.services?.children?.peaphole?.children?.settings?.satisfied;
+
+			return Promise.all([
+				callListGuests(), callGetStatus(), this.isAdministrator ? problems.load() : [], menu
+			]);
+		});
 	},
 
-	render([ list, status, menu ]) {
+	render([ list, status, found, menu ]) {
 		this.writable = L.hasViewPermission();
 		// LuCI's own menu entry needs rights that a host does not have
 		this.needsLogout = !menu?.children?.admin?.children?.logout?.satisfied;
-		// Only administrators see the settings and the connections
-		this.isAdministrator = !!menu?.children?.admin?.children?.services?.children?.peaphole?.children?.settings?.satisfied;
 		this.content = E('div', { 'id': 'peaphole-guests' });
-		this.show(list, status);
+		this.show(list, status, found);
 		poll.add(() => this.refreshOnline(), REFRESH_SECONDS);
 
 		return this.content;
 	},
 
 	refresh() {
-		return this.load().then(([ list, status ]) => this.show(list, status));
+		return this.load().then(([ list, status, found ]) => this.show(list, status, found));
 	},
 
 	// Changes only what differs, as somebody may be using a button or reading a dialog
@@ -187,7 +193,7 @@ return view.extend({
 		return Math.floor(Date.now() / 1000 + this.clockOffset);
 	},
 
-	show(list, status) {
+	show(list, status, found) {
 		this.status = status;
 		this.clockOffset = status.now - Date.now() / 1000;
 
@@ -196,6 +202,7 @@ return view.extend({
 			E('div', { 'class': 'cbi-map-descr' },
 				[ _('Every guest logs in to the guest Wi-Fi with a user name and password of their own.') ]),
 			this.renderWarnings(status),
+			problems.render(found),
 			E('div', { 'class': 'cbi-section' }, [
 				this.renderGuests(list.guests ?? []),
 				E('div', { 'class': 'cbi-section-create' }, [
@@ -226,7 +233,7 @@ return view.extend({
 			warnings.push(_('The guest server is not running. Guests cannot log in.'));
 
 		if (status.enabled && !status.ssid)
-			warnings.push(_('The cards do not show the name of the Wi-Fi network yet. An administrator can choose it under "Settings".'));
+			warnings.push(_('The cards do not show the name of the Wi-Fi network yet. An administrator can set it under "Settings".'));
 
 		if (status.enabled && status.check === false)
 			warnings.push(_('The saved configuration cannot be used: %s').format(status.message));
@@ -412,8 +419,8 @@ return view.extend({
 		], _('Save'), 'cbi-button-save', async () => {
 			const expires = readDate(date, this.status, this.now());
 
-			return checked(callExtendGuest(guest.name, expires)).then(() => {
-				ui.hideModal();
+			return checked(callExtendGuest(guest.name, expires)).then(result => {
+				this.showStillOnline(result, guest, false);
 
 				return this.refresh();
 			});
@@ -423,12 +430,32 @@ return view.extend({
 	openRemove(guest) {
 		this.openDialog(_('Remove %s?').format(guest.name), [
 			guest.online ? E('p', {}, [ E('strong', {}, [ _('%s is online at the moment.').format(guest.name) ]) ]) : '',
-			E('p', {}, [ _('New logins fail immediately. A device that is already online can stay connected until its session ends.') ])
-		], _('Remove'), 'cbi-button-negative', () => checked(callRemoveGuest(guest.name)).then(() => {
-			ui.hideModal();
+			E('p', {}, [ _('All devices of this guest are disconnected and cannot log in again.') ])
+		], _('Remove'), 'cbi-button-negative', () => checked(callRemoveGuest(guest.name)).then(result => {
+			this.showStillOnline(result, guest, true);
 
 			return this.refresh();
 		}));
+	},
+
+	// After a change that ends connections. Closes the dialog, or says what could not be disconnected
+	showStillOnline(result, guest, removed) {
+		if (!result.still_online) {
+			ui.hideModal();
+
+			return;
+		}
+
+		ui.showModal([ _('%s may still be online').format(guest.name) ], [
+			E('p', {}, [ removed
+				? _('%s is removed and cannot log in again.').format(guest.name)
+				: _('The new end date of %s is saved.').format(guest.name) ]),
+			E('p', {}, [ _('But an access point did not confirm that it disconnected the device. Without that, the device can stay online until %s at most.').format(formatDate(result.until)) ]),
+			E('p', {}, [ _('An administrator finds the device and the access point in the system log. The README describes how access points allow PEAPhole to disconnect devices.') ]),
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Close') ])
+			])
+		]);
 	},
 
 	openConnections(guest) {

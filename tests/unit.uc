@@ -3,6 +3,8 @@
 'use strict';
 
 import * as v from 'peaphole.validate';
+import * as a from 'peaphole.access_points';
+import { make_request, read_answer } from 'peaphole.disconnect';
 import { make_password } from 'peaphole.api';
 import * as s from 'peaphole.sessions';
 
@@ -57,7 +59,7 @@ check('expires too late', v.is_expires(1001 + 91 * 86400, 1000, 90), false);
 check('expires as text', v.is_expires('1001', 1000, 90), false);
 
 const settings = {
-	enabled: true, ssid: 'Example Guest', listen_addr: '192.0.2.1', listen_port: 1822, acct_port: 1823,
+	enabled: true, ssid: 'Example Guest', listen_addr: '192.0.2.1', listen_port: 1822, acct_port: 1823, disconnect_port: 3799,
 	cert: '/a', key: '/b', ca: '/c', default_days: 7, max_days: 90, session_hours: 8, retention_days: 30,
 	secret: '0123456789abcdef', router_is_ap: false, router_name: '',
 	aps: [ { id: 'a', name: 'Office', address: '192.0.2.2', secret: '' } ]
@@ -76,7 +78,7 @@ for (let bad in [
 	{ enabled: 1 }, { enabled: 'true' }, { secret: '' }, { secret: 'short' }, { secret: null }, { router_is_ap: 1 }, { router_name: 'a\nb' },
 	{ ssid: LONG + 'x' }, { ssid: 'a\nb' }, { ssid: null },
 	{ listen_addr: '' }, { listen_addr: 'router' }, { listen_port: 0 }, { listen_port: 65536 }, { listen_port: '1822' },
-	{ acct_port: 0 }, { acct_port: 1822 }, { acct_port: '1823' },
+	{ disconnect_port: 0 }, { acct_port: 0 }, { acct_port: 1822 }, { acct_port: '1823' },
 	{ cert: '' }, { key: 'b' }, { ca: '/c d' }, { default_days: 91 }, { default_days: 0 }, { max_days: 366 },
 	{ session_hours: 25 }, { session_hours: 0.5 }, { retention_days: -1 },
 	{ aps: [] }, { aps: null }, { aps: [ null ] }, { aps: [ { ...ap, address: '' } ] }, { aps: [ { ...ap, secret: 'short' } ] }, { aps: [ { ...ap, name: 'a\nb' } ] },
@@ -100,6 +102,60 @@ for (let i = 0; i < 50; i++) {
 	check('unique password', exists(seen, password), false);
 	seen[password] = true;
 }
+
+// ---- Access points ----
+
+const some = { ...settings, router_is_ap: true, router_name: 'Hall', aps: [
+	{ address: '192.0.2.0/25', name: 'All', secret: '' }, { address: '192.0.2.7', name: 'Office', secret: 'own' },
+	{ address: '2001:db8::/33', name: '', secret: '' } ] };
+
+for (let address, expected in {
+	'192.0.2.1': 'Hall', '192.0.2.7': 'Office', '192.0.2.127': 'All', '192.0.2.128': null, '2001:db8:7fff::1': '', '2001:db8:8000::1': null
+})
+	check(`access point ${address}`, a.find_access_point(some, address)?.name, expected);
+
+check('own secret', a.find_access_point(some, '192.0.2.7').secret, 'own');
+check('shared secret', a.find_access_point(some, '192.0.2.8').secret, settings.secret);
+check('no name for a device in a subnet', a.describe_access_point(some, '192.0.2.8').ap_name, '');
+
+const network = { ssid: 'Guests', auth_server: '192.0.2.1', auth_port: '1822', auth_secret: settings.secret,
+	acct_server: '192.0.2.1', acct_port: '1823', acct_secret: settings.secret };
+const automatic = { ...some, ssid: '' };
+const kinds = (more, s) => join(' ', map(a.check_networks(s ?? automatic, [ { ...network, ...more } ]), p => p.kind));
+
+check('automatic name', a.card_network(automatic, [ network, network, { ...network, ssid: 'Other', auth_server: '192.0.2.9' } ]), 'Guests');
+check('no automatic name yet', a.card_network(automatic, []), '');
+check('no automatic name with two networks', a.card_network(automatic, [ network, { ...network, ssid: 'B' } ]), '');
+check('chosen name', a.card_network(some, [ network ]), 'Example Guest');
+check('no automatic name with other access points only', a.card_network({ ...automatic, router_is_ap: false }, [ network ]), '');
+check('good network', kinds({}), '');
+check('wrong secret of the network', kinds({ auth_secret: '/etc/peaphole/server.pem' }), 'wifi_secret');
+check('wrong port of the network', kinds({ auth_port: '1812' }), 'wifi_port');
+check('network without accounting', kinds({ acct_server: '' }), 'wifi_accounting');
+check('network with another server', kinds({ auth_server: '192.0.2.9' }), '');
+check('chosen network with another server', kinds({ ssid: 'Example Guest', auth_server: '192.0.2.9' }, some), 'wifi_server');
+check('chosen network does not exist', kinds({}, some), 'wifi_missing');
+
+const line = (time, msg) => ({ time: time * 1000, msg: `radiusd[12]: ${msg}` });
+const wrong = address => `Dropping packet without response because of error: Received packet from ${address} with invalid Message-Authenticator!  (Shared secret is incorrect.) (from client ap0)`;
+const strange = (address, port) => `Ignoring request to auth address 192.0.2.1 port ${port} bound to server outer from unknown client ${address} port 5 proto udp`;
+const found = (lines, good) => join(' ', map(a.check_log(some, lines, good ?? {}, 10000), p => `${p.kind}:${p.ap}`));
+
+check('wrong secret', found([ line(9000, wrong('192.0.2.7')) ]), 'secret:192.0.2.7');
+check('wrong secret of reports', found([ line(9000, 'Dropping packet without response because of error: Received Accounting-Request packet from client 192.0.2.7 with invalid Request Authenticator!  (Shared secret is incorrect.)') ]), 'secret:192.0.2.7');
+check('wrong secret, corrected', found([ line(9000, wrong('192.0.2.7')) ], { '192.0.2.7': 9001 }), '');
+check('wrong secret, long ago', found([ line(6000, wrong('192.0.2.7')) ]), '');
+check('unknown access point', found([ line(9000, strange('198.51.100.1', 1822)) ]), 'unknown:198.51.100.1');
+check('unknown access point, added', found([ line(9000, strange('192.0.2.9', 1822)) ]), '');
+check('unknown access point of another server', found([ line(9000, strange('198.51.100.1', 1812)) ]), '');
+check('message in a user name', found([ line(9000, `Login incorrect: [${wrong('192.0.2.7')}]`), line(9000, `Login incorrect: [x\nradiusd[12]: ${wrong('192.0.2.7')}]`) ]), '');
+check('many unknown access points', length(a.check_log(some, map([ 1, 2, 3, 4, 5, 6, 7, 8 ], i => line(9000, strange(`198.51.100.${i}`, 1822))), {}, 10000)), 5);
+
+// An answer from tests/router.py is checked in test_access_points.py. Here only broken ones
+const request = make_request(7, { device: 'b2:db:78:11:fe:76', id: '53' }, settings.secret, 1800000000);
+
+for (let answer in [ '', 'x', substr(request.packet, 0, 20), request.packet, chr(41) + chr(7) + chr(0) + chr(20) + substr(request.packet, 4, 16) ])
+	check('answer that is not genuine', read_answer(request, answer), null);
 
 // ---- Connections ----
 

@@ -6,6 +6,8 @@ import { open, readfile, unlink, writefile } from 'fs';
 import * as store from 'peaphole.store';
 import * as server from 'peaphole.server';
 import * as sessions from 'peaphole.sessions';
+import { card_network, check_log, check_networks, describe_access_point, read_log } from 'peaphole.access_points';
+import { disconnect } from 'peaphole.disconnect';
 import { check_settings, is_expires, is_id, is_name, is_note } from 'peaphole.validate';
 
 const WORDS = '/usr/share/peaphole/words.txt';
@@ -66,7 +68,7 @@ function make_card(guest, settings) {
 	const cert = server.get_state().cert;
 
 	return {
-		ssid: settings.ssid,
+		ssid: card_network(settings, store.load_networks()),
 		name: guest.name,
 		password: guest.password,
 		expires: guest.expires,
@@ -129,17 +131,9 @@ export function get_connections(name) {
 		return NOT_FOUND;
 
 	const settings = store.load_settings();
-	const names = {};
-
-	for (let ap in settings.aps)
-		names[ap.address] = ap.name;
 
 	return {
-		connections: map(sessions.history(loaded.data, guest), c => ({
-			...c,
-			ap_name: names[c.ap] ?? '',
-			...((settings.router_is_ap && c.ap === settings.listen_addr) ? { ap_name: settings.router_name, router: true } : {})
-		}))
+		connections: map(sessions.history(loaded.data, guest), c => ({ ...c, ...describe_access_point(settings, c.ap) }))
 	};
 };
 
@@ -148,6 +142,21 @@ export function collect() {
 
 	return loaded.error ? loaded : { ok: true };
 };
+
+// Ends the connections of a guest whose access has changed. Returns how many devices may still be
+// online, and until when at most. Which ones is only in the log, as hosts must not see it
+function end_connections(settings, guest, data) {
+	const now = time();
+	const left = disconnect(settings, sessions.possible_connections(data, guest, settings.session_hours, now));
+
+	for (let c in left)
+		server.log('warning', `Guest ${guest.name} may still be online: access point ${c.ap} did not disconnect ${c.device}`);
+
+	return {
+		still_online: length(left),
+		until: min(guest.expires, now + settings.session_hours * 3600)
+	};
+}
 
 export function add_guest(name, expires, note) {
 	note ??= '';
@@ -198,6 +207,8 @@ export function extend_guest(name, expires) {
 		if (!is_expires(expires, time(), settings.max_days))
 			return INVALID_EXPIRES;
 
+		const before = { ...guest };
+
 		guest.expires = expires;
 
 		const problem = change_guests(settings, guests, () => store.save_guest(guest));
@@ -207,7 +218,11 @@ export function extend_guest(name, expires) {
 
 		server.log('notice', `End date of guest ${name} changed`);
 
-		return { ok: true };
+		// A device that is online knows only the old end. It logs in again, and gets the new one
+		const ended = (expires < before.expires)
+			? end_connections(settings, before, sessions.collect(guests, settings.session_hours)) : {};
+
+		return { ok: true, ...ended };
 	});
 };
 
@@ -219,9 +234,13 @@ export function remove_guest(name) {
 		const settings = store.load_settings();
 		const guests = store.load_guests().guests;
 
-		if (!find_guest(guests, name))
+		const guest = find_guest(guests, name);
+
+		if (!guest)
 			return NOT_FOUND;
 
+		// Before the guest is gone, as the connections are then deleted
+		const data = sessions.collect(guests, settings.session_hours);
 		const problem = change_guests(settings, filter(guests, guest => guest.name !== name),
 			() => store.delete_guests([ name ]));
 
@@ -230,7 +249,7 @@ export function remove_guest(name) {
 
 		server.log('notice', `Guest ${name} removed`);
 
-		return { ok: true };
+		return { ok: true, ...end_connections(settings, guest, data) };
 	});
 };
 
@@ -250,7 +269,7 @@ export function get_status() {
 		...server.get_state(),
 		enabled: settings.enabled,
 		now: time(),
-		ssid: settings.ssid,
+		ssid: card_network(settings, store.load_networks()),
 		default_days: settings.default_days,
 		max_days: settings.max_days
 	};
@@ -259,7 +278,9 @@ export function get_status() {
 export function get_settings() {
 	const settings = store.load_settings();
 
-	settings.has_secret = length(settings.secret) > 0;
+	const networks = store.load_networks();
+
+	// For the page, get_secret() has it
 	delete settings.secret;
 	settings.aps = map(settings.aps, ap => ({
 		id: ap.id,
@@ -268,7 +289,35 @@ export function get_settings() {
 		own_secret: length(ap.secret) > 0
 	}));
 
-	return { settings, networks: store.load_networks() };
+	return {
+		settings,
+		networks: sort(uniq(map(networks, network => network.ssid))),
+		automatic: card_network({ ...settings, ssid: '', router_is_ap: true }, networks)
+	};
+};
+
+export function get_secret() {
+	return { secret: store.load_settings().secret };
+};
+
+// What keeps access points from working with the guest server
+export function get_problems() {
+	const settings = store.load_settings();
+
+	if (!settings.enabled)
+		return { problems: [] };
+
+	const loaded = load_connections();
+
+	if (loaded.error)
+		return loaded;
+
+	return {
+		problems: [
+			...check_networks(settings, store.load_networks()),
+			...check_log(settings, read_log(), loaded.data.good, time())
+		]
+	};
 };
 
 export function set_settings(input) {
@@ -283,10 +332,9 @@ export function set_settings(input) {
 		for (let ap in settings.aps)
 			old[ap.id] = ap;
 
-		// Settings that are not given stay as they are. The page does not know the secret, and sends an
-		// empty one if it stays the same
+		// Settings that are not given stay as they are
 		for (let name in settings)
-			if (name != 'aps' && exists(input, name) && !(name == 'secret' && input.secret === ''))
+			if (name != 'aps' && exists(input, name))
 				settings[name] = input[name];
 
 		if (exists(input, 'aps')) {

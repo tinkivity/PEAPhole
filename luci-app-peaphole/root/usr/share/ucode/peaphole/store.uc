@@ -12,6 +12,7 @@ const TEXTS = [ 'ssid', 'listen_addr', 'secret', 'router_name', 'cert', 'key', '
 const NUMBERS = {
 	listen_port: 1822,
 	acct_port: 1823,
+	disconnect_port: 3799,
 	default_days: 7,
 	max_days: 90,
 	session_hours: 8,
@@ -122,16 +123,30 @@ export function save_settings(settings) {
 	return commit(uci, SETTINGS);
 };
 
-// The names of this router's own networks with WPA Enterprise
+// This router's own networks with WPA Enterprise, and which RADIUS servers they use. Has secrets
 export function load_networks() {
-	const names = {};
+	const networks = [];
+	// Several servers are a list. The first one is asked first
+	const first = value => (type(value) == 'array' ? value[0] : value) ?? '';
 
 	open_uci().foreach('wireless', 'wifi-iface', section => {
-		if (section.mode === 'ap' && length(section.ssid) && match(section.encryption ?? '', /^(mixed-)?wpa/))
-			names[section.ssid] = true;
+		if (section.mode !== 'ap' || !length(section.ssid) || section.disabled === '1' ||
+		    !match(section.encryption ?? '', /^(mixed-)?wpa/))
+			return;
+
+		push(networks, {
+			ssid: section.ssid,
+			// "server", "port" and "key" are older names that still work
+			auth_server: first(section.auth_server ?? section.server),
+			auth_port: first(section.auth_port ?? section.port ?? '1812'),
+			auth_secret: first(section.auth_secret ?? section.key),
+			acct_server: first(section.acct_server),
+			acct_port: first(section.acct_port ?? '1813'),
+			acct_secret: first(section.acct_secret)
+		});
 	});
 
-	return sort(keys(names));
+	return networks;
 };
 
 // Returns the valid guests, and how many entries were left out because they are not valid
