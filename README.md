@@ -101,37 +101,98 @@ cards changes too, and devices ask their owners again.
 
 ![The settings](docs/images/settings.png)
 
-Fill in **Services → PEAPhole → Settings**, tick "Switched on" and save. If something is wrong, for
-example a certificate that does not belong to the key, PEAPhole says so and keeps the settings that
-worked.
+Open **Services → PEAPhole → Settings** and fill in:
 
-The listen address is the address of the router in the network of the access points. PEAPhole does not
-change the firewall. In OpenWrt's default settings, devices in the `lan` zone can reach the router. For
-another zone, allow UDP ports 1822 and 1823 from the access points only.
+- **Network name (SSID):** the name of the Wi-Fi network for your guests. You create the network in step 3.
+- **Listen address:** the address of this router in the network of the access points, often `192.168.1.1`.
+- **Access points:** choose "Add access point", and enter the address of the device that sends out the Wi-Fi.
+  If that is this router itself, enter the listen address again. Make up a shared secret of 16 to 64
+  characters, and write it down for step 3. It is the password between the access point and PEAPhole.
+  Guests never see it.
+- **Certificate, private key and CA certificate:** the paths of the three files from step 1:
+  `/etc/peaphole/server.pem`, `/etc/peaphole/server.key` and `/etc/peaphole/ca.pem`. The gray text in the empty
+  fields is only an example, so type the paths in.
+
+The other settings can stay as they are. Tick "Switched on" and save. If something is missing or wrong, for
+example a certificate that does not belong to the key, PEAPhole says so and keeps the settings that worked.
+
+PEAPhole does not change the firewall. In OpenWrt's default settings, devices in the `lan` zone can reach the
+router. For another zone, allow UDP ports 1822 and 1823 from the access points only.
 
 ### 3. Access points
 
-Create a Wi-Fi network with WPA Enterprise, and enter the address of the router, port 1822 and the
-shared secret as the RADIUS authentication server.
+Now create the Wi-Fi network that your guests will use. In a normal Wi-Fi network, everybody has the same
+password. In this one, every guest has a user name and a password of their own. The access point cannot check
+them itself, so it asks PEAPhole at every login. This kind of network is called WPA Enterprise.
 
-To see who is online, also enter an accounting server: the same address and shared secret, and port 1823.
-Without it, PEAPhole knows only when a guest last logged in. Data of connections is kept in memory, for 30
-days at most, and is gone after a restart of the router.
+For that, the access point needs these values. You entered them in PEAPhole's settings in step 2:
 
-![The history of a guest](docs/images/history.png)
+| The access point needs | Take it from PEAPhole's settings |
+|---|---|
+| Network name | Network name (SSID) |
+| Authentication server: address | Listen address |
+| Authentication server: port | Listen port, normally 1822 |
+| Accounting server: address | Listen address, the same as above |
+| Accounting server: port | Accounting port, normally 1823 |
+| Shared secret, for both servers | The one you entered for this access point. PEAPhole does not show it again |
 
-The router itself can be the access point, too. OpenWrt's standard Wi-Fi package cannot do WPA Enterprise,
-so replace it first. All Wi-Fi networks of the router are off for some seconds, so use a cable:
+The authentication server checks the logins. The accounting server is told who is connected. Without it, guests
+can log in, but PEAPhole knows only when a guest last did so.
+
+What to do next depends on the device that sends out your Wi-Fi:
+
+- **The OpenWrt router itself:** continue with [option A](#option-a-the-router-is-the-access-point).
+- **Another device,** for example an access point on the ceiling: continue with
+  [option B](#option-b-another-device-is-the-access-point).
+
+#### Option A: The router is the access point
+
+**First, replace the Wi-Fi package.** OpenWrt's standard one cannot do WPA Enterprise, and then LuCI does not
+offer it either. All Wi-Fi networks of the router are off for some seconds, so connect your computer with a
+cable. Log in with `ssh root@192.168.1.1` and run:
 
 ```sh
 apk update
 apk add --cache-packages --cache-predownload wpad-mbedtls '!wpad-basic-mbedtls'
 /etc/init.d/wpad restart
 wifi reload
+hostapd -veap && echo "WPA Enterprise is available"
 ```
 
-Without the restart, the old program keeps running and the network does not start. In PEAPhole's
-settings, add the listen address as the address of the access point.
+Continue only if the last line says "WPA Enterprise is available".
+
+**Then log out of LuCI and log in again.** Reloading the page is not enough, as LuCI remembers what the router
+could do before.
+
+**Now create the network:**
+
+1. Open **Network → Wireless** and choose "Add" next to a radio.
+2. On the tab "General Setup", enter the network name as "ESSID". Under "Network", choose the network that your
+   guests should be in.
+3. On the tab "Wireless Security", choose **WPA2-EAP** as "Encryption". This is LuCI's name for WPA Enterprise.
+4. Fill in "RADIUS Authentication Server", "Port" and "Secret", and the same three for "RADIUS Accounting", with
+   the values from the table.
+5. Choose "Save", and then "Save & Apply" on the page below.
+
+**Finally,** check the list "Access points" in PEAPhole's settings. The router asks itself here, so the list
+must contain its own listen address.
+
+#### Option B: Another device is the access point
+
+1. Open the settings of the access point and create a new Wi-Fi network.
+2. As security, choose WPA Enterprise. It can also be called WPA2-Enterprise, WPA2-EAP or 802.1X.
+3. Enter the values from the table. The servers are often called "RADIUS".
+4. Check that the list "Access points" in PEAPhole's settings contains the address of this device.
+
+#### Check that it works
+
+Open **Services → PEAPhole → Guests**, add a guest and connect a phone with the user name and password on the
+card. Within about ten seconds, the guest list shows the guest as "Online". The button "History" shows
+administrators when the guest was there, and with which device:
+
+![The history of a guest](docs/images/history.png)
+
+This data is kept in memory, for 30 days at most, and is gone after a restart of the router.
 
 ### 4. A login for hosts (optional)
 
