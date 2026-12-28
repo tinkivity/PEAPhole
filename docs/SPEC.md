@@ -372,6 +372,8 @@ package has no compiled code, so it is the same on both.
 
 Tested on real hardware on 2026-12-27, with an OpenWrt One that was also the access point, and an iPhone:
 login, comparing the certificate with the card, reconnecting, and going offline when the access ends.
+Version 0.2.0 was tested on 2026-12-28 with the same devices: the online status, the history with the
+device, the end and the data volume, and going offline when the access ends.
 Still open: an Android phone, and an access point of another vendor.
 
 Automated checks on every change: linting, unit tests for the backend, a package build with the
