@@ -14,7 +14,7 @@ interface Answer {
 // Real connections would show addresses of the test machine
 async function useExampleConnections(page: Page): Promise<void> {
 	const now = Math.floor(Date.now() / 1000);
-	const common = { kind: 'session', device: '02:00:00:00:53:01', device_name: 'Example-iPhone', ap: '192.0.2.10',
+	const common = { kind: 'session', device: '02:00:00:00:53:01', device_name: 'Example-iPhone', ap: '192.0.2.10', ap_name: 'Office',
 		network: 'Example Guest', reason: '', count: 1 };
 
 	await page.route('**/ubus/**', async route => {

@@ -262,7 +262,9 @@ function prepare(settings, guests) {
 
 	const revision = `conf.${time()}.${clock(true)[1]}`;
 	const directory = `${RUN}/${revision}`;
-	const scope = { settings, guests, cert, quote, guest_key, REPORT_INTERVAL };
+	const clients = map([ ...(settings.router_is_ap ? [ { address: settings.listen_addr } ] : []), ...settings.aps ],
+		ap => ({ address: ap.address, secret: length(ap.secret) ? ap.secret : settings.secret }));
+	const scope = { settings, clients, guests, cert, quote, guest_key, REPORT_INTERVAL };
 
 	fs.mkdir(directory, 0700);
 
@@ -280,7 +282,7 @@ function prepare(settings, guests) {
 	const good = run([ 'env', `LD_LIBRARY_PATH=${LIBRARIES}`, `PEAPHOLE_CONF=${directory}`,
 		'/usr/sbin/radiusd', '-C', '-l', report, '-d', directory ]);
 	const message = good ? '' : read_problem(report, [
-		...map(settings.aps, ap => ap.secret), ...map(guests, guest => guest.password) ]);
+		...map(clients, ap => ap.secret), ...map(guests, guest => guest.password) ]);
 
 	fs.unlink(report);
 

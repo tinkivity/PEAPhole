@@ -124,9 +124,11 @@ is often not set, and an absolute point in time is stored, so both always mean t
 
 ### 6.2 Add a guest
 
-- Input: name, validity as 1 day, 1 week, the configured default if it differs, or a chosen date, and
+- Input: name, validity as 1 hour, 1 day, 1 week, 1 month, the configured default if it differs, or a chosen date, and
   an optional note of up to 200 characters.
-- 1 day is 24 hours from now. A chosen date is valid until the end of that day.
+- 1 day is 24 hours from now, and 1 month is 30 days. A chosen date is valid until the end of that day.
+- Choices above the maximum validity are left out. A session never lasts longer than the access, so 1 hour
+  works with every session length.
 - User name: lowercase letters, digits, dot, hyphen and underscore, 1 to 32 characters, unique.
 - Password: five random words, see decision 4. The user cannot choose their own.
 - Not possible while the guest server is switched off, as the card would not work.
@@ -169,20 +171,31 @@ The card has a print layout. It is created in the browser and never stored as a 
 | Setting | UCI option | Default | Allowed |
 |---|---|---|---|
 | Guest server switched on | `enabled` | off | |
-| Network name (SSID), used only for the card | `ssid` | empty | 1 to 32 bytes |
 | Listen address | `listen_addr` | empty | IPv4 or IPv6 address |
 | Listen port | `listen_port` | 1822 | 1 to 65535 |
 | Accounting port, for the reports of access points | `acct_port` | 1823 | 1 to 65535, not the listen port |
-| Access points: address and shared secret, one or more | sections `ap` | none | Address or subnet. Secret: 16 to 64 characters, see section 7 |
+| Shared secret, the same for all access points | `secret` | empty | 16 to 64 characters, see section 7 |
+| This router is an access point | `router_is_ap` | off | |
+| Its name, optional | `router_name` | empty | Up to 64 bytes |
+| Other access points: name (optional) and address | sections `ap` | none | Address or subnet |
+| Network name (SSID), used only for the card | `ssid` | empty | Up to 32 bytes |
 | Server certificate, key and CA certificate | `cert`, `key`, `ca` | empty | Absolute paths on the router |
 | Default validity | `default_days` | 7 days | 1 to maximum validity |
 | Maximum validity | `max_days` | 90 days | 1 to 365 |
 | Session length | `session_hours` | 8 hours | 1 to 24 |
 | Delete expired guests after | `retention_days` | 30 days | 0 to 365 |
 
-Incomplete settings can be saved while the server is switched off. Switching it on needs all of them.
+Incomplete settings can be saved while the server is switched off. Switching it on needs all of them,
+except names and the network name. Without the latter, the guest page shows a warning.
 On saving with the server switched on, PEAPhole checks that the certificate is valid now, belongs to
 the key and was issued by the CA.
+
+If this router is an access point, the listen address is allowed to ask, and the network name is chosen from
+the router's own networks with WPA Enterprise. Otherwise it is typed. PEAPhole only reads the Wi-Fi settings.
+
+Up to version 0.2, every access point had a secret, and the router was one of them. Such settings are
+converted when they are read, and stored in the new form with the next change. An access point whose secret
+differs keeps it, until the administrator lets it use the shared one.
 
 ### 6.7 Connections
 
@@ -191,7 +204,8 @@ Without these reports, everything else works, and only the time of the last logi
 
 - **Guest list:** "Online", with the number of devices if there are several, or when the guest was last
   seen. It refreshes every ten seconds. For all roles.
-- **History of a guest,** the newest first: from, until, duration, device, access point and network, data
+- **History of a guest,** the newest first: from, until, duration, device, access point (its name, if it has
+  one) and network, data
   volume, and refused logins with the reason. Only for administrators, as it shows when guests come and
   go.
 - **Device:** the name from the router's DHCP list if there is one, and the hardware address. Phones use
@@ -277,20 +291,20 @@ ubus object `luci.peaphole`:
 | Method | Role | Parameters | Result |
 |---|---|---|---|
 | `list_guests` | Host | | `guests`: `name`, `note`, `expires`, `online` (number of devices), `last_seen` (0 if unknown). No passwords. `reports`: whether access points send any |
-| `get_connections` | Administrator | `name` | `connections`: `kind` (`session`, `login`, `refused`), `start`, `end` (0 while online), `device`, `device_name`, `ap`, `network`, `downloaded`, `uploaded`, `reason`, `count` |
+| `get_connections` | Administrator | `name` | `connections`: `kind` (`session`, `login`, `refused`), `start`, `end` (0 while online), `device`, `device_name`, `ap`, `ap_name`, `router` (if it is this router), `network`, `downloaded`, `uploaded`, `reason`, `count` |
 | `add_guest` | Host | `name`, `expires`, `note` | `card` |
 | `extend_guest` | Host | `name`, `expires` | `ok` |
 | `remove_guest` | Host | `name` | `ok` |
 | `get_card` | Host | `name` | `card` |
-| `get_status` | Host | | Status from section 6.5, the router's time, default and maximum validity |
-| `get_settings` | Administrator | | Settings. For a secret, only whether it is set |
+| `get_status` | Host | | Status from section 6.5, the router's time, the network name, default and maximum validity |
+| `get_settings` | Administrator | | `settings`, for the secret only `has_secret`. `networks`: the router's networks with WPA Enterprise |
 | `set_settings` | Administrator | `settings` | `ok` |
 
 - `expires` is a Unix timestamp. The latest allowed value is the maximum validity plus one day, so
   that a chosen date can include its whole last day in every time zone.
 - `card`: `ssid`, `name`, `password`, `expires`, `cert_name`, `cert_fingerprint`.
-- An access point in `set_settings` has `id`, `address` and `secret`. Without a new `secret`, the one
-  stored for that `id` stays.
+- An empty `secret` in `set_settings` keeps the stored one. An access point has `id`, `name`, `address` and
+  `own_secret`, which keeps the different secret stored for that `id`.
 - `expires` must fit into 32 bits, as ubus transports it that way. This is enough until 2038.
 - An error is `{ "error": "<code>", "message": "<English text>" }`. The page shows its own translated
   text for each code.

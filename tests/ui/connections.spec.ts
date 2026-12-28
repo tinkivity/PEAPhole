@@ -37,7 +37,8 @@ test('who is online, and the connections of a guest', async ({ baseURL, browser,
 	const ended = connections.locator('tr').filter({ hasText: '1 h 6 min' });
 
 	await expect(ended).toContainText('b2:db:78:11:fe:76');
-	await expect(ended).toContainText('192.168.1.2');
+	await expect(ended).toContainText('Bedroom');
+	await expect(ended).toContainText('Example Guest, 192.168.1.2');
 	await expect(ended).toContainText('↓ 4.77 MiB ↑ 1000 B');
 	await expect(connections.getByText('Online', { exact: true })).toHaveCount(2);
 	await page.keyboard.press('Escape');

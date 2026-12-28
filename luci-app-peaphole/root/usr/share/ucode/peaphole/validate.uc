@@ -74,6 +74,11 @@ export function is_secret(value) {
 	return true;
 };
 
+// A name that people give to an access point
+export function is_label(value) {
+	return type(value) == 'string' && length(value) <= 64 && !has_control_characters(value);
+};
+
 export function is_path(value) {
 	return matches(value, /^\/[A-Za-z0-9._\/-]+$/, 2, 200);
 };
@@ -89,8 +94,8 @@ export function is_expires(value, now, max_days) {
 
 // What the guest server needs, with the names on the settings page
 const LABELS = {
-	ssid: 'Network name (SSID)',
 	listen_addr: 'Listen address',
+	secret: 'Shared secret',
 	aps: 'Access points',
 	cert: 'Certificate',
 	key: 'Private key',
@@ -107,6 +112,15 @@ export function check_settings(settings) {
 
 	if (type(settings.ssid) != 'string' || length(settings.ssid) > 32 || has_control_characters(settings.ssid))
 		return problem('ssid', 'The network name must have at most 32 bytes');
+
+	if (!optional(settings.secret, is_secret))
+		return problem('secret', 'The shared secret needs 16 to 64 characters, without spaces, quotes, backslash, backtick and $');
+
+	if (type(settings.router_is_ap) != 'bool')
+		return problem('router_is_ap', 'Must be true or false');
+
+	if (!is_label(settings.router_name))
+		return problem('router_name', 'The name of an access point must have at most 64 bytes');
 
 	if (!optional(settings.listen_addr, is_address))
 		return problem('listen_addr', 'The listen address must be an IPv4 or IPv6 address');
@@ -142,17 +156,24 @@ export function check_settings(settings) {
 		if (!is_subnet(ap?.address))
 			return problem('aps', 'The address of an access point must be an IP address or a subnet');
 
+		if (!is_label(ap.name))
+			return problem('aps', 'The name of an access point must have at most 64 bytes');
+
+		if (settings.router_is_ap && ap.address === settings.listen_addr)
+			return problem('aps', `${ap.address} is this router, which is an access point already`);
+
 		if (seen[ap.address])
 			return problem('aps', 'Two access points have the same address');
 
-		if (!is_secret(ap.secret))
-			return problem('aps', 'A shared secret needs 16 to 64 characters, without spaces, quotes, backslash, backtick and $');
+		if (!optional(ap.secret, is_secret))
+			return problem('aps', `The access point ${ap.address} has a secret of its own that is not valid`);
 
 		seen[ap.address] = true;
 	}
 
 	if (settings.enabled) {
-		const missing = filter(keys(LABELS), field => !length(settings[field]));
+		const missing = filter(keys(LABELS), field =>
+			!length(settings[field]) && !(field == 'aps' && settings.router_is_ap));
 
 		if (length(missing))
 			return problem(missing[0], 'To switch on the guest server, also fill in: ' +

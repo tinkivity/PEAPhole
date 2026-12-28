@@ -1,6 +1,6 @@
 """Sets up a router for the browser tests and the screenshots: certificates, settings, a host login."""
 
-from router import SETTINGS, Certificates, ssh, ubus
+from router import SETTINGS, Certificates, ssh, ubus, write_file
 
 HOST_PASSWORD = "example-host-password"
 ROOT_PASSWORD = "example-root-password"
@@ -27,7 +27,11 @@ if __name__ == "__main__":
     certs.remove()
     add_host_login()
     # An access point with an example address
-    result = ubus("set_settings", settings={**SETTINGS, "aps": [{"address": "192.0.2.10", "secret": "Example-Secret-0123456789"}]})
+    result = ubus("set_settings", settings={**SETTINGS, "aps": [{"name": "Office", "address": "192.0.2.10"}]})
     assert result == {"ok": True}, result
+    # The machine has no radio, but settings for one
+    write_file("/etc/config/wireless", "".join(
+        f"config wifi-iface\n\toption mode 'ap'\n\toption ssid '{ssid}'\n\toption encryption '{encryption}'\n"
+        for ssid, encryption in [("Example Guest", "wpa2"), ("Example Home", "psk2")]))
     # Last, as SSH then needs the password too. Without a password, LuCI shows a warning on every page
     ssh(f"printf '%s\\n%s\\n' '{ROOT_PASSWORD}' '{ROOT_PASSWORD}' | passwd root")

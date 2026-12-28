@@ -5,7 +5,7 @@ import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-from router import HERE, ROOT, SECRET, RouterTest, login, ssh, ubus, write_file
+from router import HERE, ROOT, SECRET, SERVER, RouterTest, login, ssh, ubus, write_file
 
 FILES = "/etc/config/peaphole /etc/config/peaphole_guests /var/run/peaphole/active/accounts /var/run/peaphole/active/radiusd.conf"
 
@@ -124,8 +124,9 @@ class Failures(Backend):
             ({"cert": "/etc/peaphole/server.key"}, "cert_invalid", "cert"),
             ({"key": "/etc/peaphole/renewed.key"}, "check_failed", None),
             ({"ca": "/etc/peaphole/other-ca.pem"}, "cert_invalid", "ca"),
-            ({"ssid": ""}, "invalid_settings", "ssid"),
-            ({"aps": [{"address": HERE, "secret": "short"}]}, "invalid_settings", "aps"),
+            ({"ssid": "x" * 33}, "invalid_settings", "ssid"),
+            ({"secret": "short"}, "invalid_settings", "secret"),
+            ({"aps": []}, "invalid_settings", "aps"),
         ]:
             with self.subTest(changes=changes):
                 result = self.settings(**changes)
@@ -181,17 +182,68 @@ class Service(Backend):
     """Settings, and the server as a service"""
 
     def test_access_points(self):
-        ap = ubus("get_settings")["settings"]["aps"][0]
-        self.assertEqual({**ap, "id": ""}, {"id": "", "address": HERE, "has_secret": True})
-        # The stored secret stays if none is given
-        self.assertEqual(self.settings(aps=[{"id": ap["id"], "address": HERE}, {"address": "192.0.2.0/24", "secret": SECRET}]),
-                         {"ok": True})
+        stored = ubus("get_settings")["settings"]
+        self.assertTrue(stored["has_secret"])
+        self.assertNotIn("secret", stored)
+        ap = stored["aps"][0]
+        self.assertEqual({**ap, "id": ""}, {"id": "", "name": "", "address": HERE, "own_secret": False})
+        # Without a new secret, the stored one stays
+        aps = [{"id": ap["id"], "name": "Office", "address": HERE}, {"name": "", "address": "192.0.2.0/24"}]
+        self.assertEqual(self.settings(secret="", aps=aps), {"ok": True})
         card = self.add("exampleguest")
         self.assertAccepted(login(self.certs, card["name"], card["password"]))
-        self.assertEqual(len(ubus("get_settings")["settings"]["aps"]), 2)
-        self.assertError(self.settings(aps=[{"id": "unknown", "address": HERE}]), "invalid_settings")
-        self.assertEqual(self.settings(aps=[{"id": ap["id"], "address": HERE}]), {"ok": True})
-        self.assertEqual(len(ubus("get_settings")["settings"]["aps"]), 1)
+        self.assertEqual([ap["name"] for ap in ubus("get_settings")["settings"]["aps"]], ["Office", ""])
+        self.assertEqual({c["ap_name"] for c in ubus("get_connections", name="exampleguest")["connections"]}, {"Office"})
+        # A new one is for all of them
+        self.assertEqual(self.settings(secret="Another-Secret-0123456789", aps=aps[:1]), {"ok": True})
+        self.assertFalse(login(self.certs, card["name"], card["password"]).accepted)
+        self.assertAccepted(login(self.certs, card["name"], card["password"], secret="Another-Secret-0123456789"))
+        # Only this router
+        self.assertEqual(self.settings(router_is_ap=True, aps=[]), {"ok": True})
+        self.assertIn(f"ipv4addr = {SERVER}\n", ssh("cat /var/run/peaphole/active/radiusd.conf"))
+        self.assertError(self.settings(router_is_ap=True, aps=[{"address": SERVER}]), "invalid_settings")
+
+    def test_settings_of_version_0_2(self):
+        def store(*aps):
+            sections = "".join(f"config ap 'ap_{i}'\n\toption address '{address}'\n\toption secret '{secret}'\n"
+                               for i, (address, secret) in enumerate(aps))
+            write_file("/etc/config/peaphole", f"""config peaphole 'main'
+	option enabled '1'
+	option ssid 'Example Guest'
+	option listen_addr '{SERVER}'
+	option cert '/etc/peaphole/server.pem'
+	option key '/etc/peaphole/server.key'
+	option ca '/etc/peaphole/ca.pem'
+{sections}""")
+            ssh("/etc/init.d/peaphole reload")
+            self.assertTrue(ubus("get_status")["check"])
+            found = ubus("get_settings")["settings"]
+            return found["router_is_ap"], [(ap["address"], ap["own_secret"]) for ap in found["aps"]]
+
+        other = "Another-Secret-0123456789"
+        # The router itself becomes the switch
+        self.assertEqual(store((SERVER, SECRET), (HERE, SECRET)), (True, [(HERE, False)]))
+        card = self.add("exampleguest")
+        self.assertAccepted(login(self.certs, card["name"], card["password"]))
+        # Different secrets go on working, also after saving
+        self.assertEqual(store((SERVER, other), (HERE, SECRET)), (True, [(HERE, True)]))
+        self.assertAccepted(login(self.certs, card["name"], card["password"]))
+        found = ubus("get_settings")["settings"]
+        self.assertEqual(self.settings(secret="", router_is_ap=True, aps=found["aps"]), {"ok": True})
+        self.assertAccepted(login(self.certs, card["name"], card["password"]))
+        self.assertNotIn(SECRET, json.dumps(ubus("get_settings")))
+        # And can then use the shared one
+        self.assertEqual(self.settings(secret="", router_is_ap=True, aps=[{**found["aps"][0], "own_secret": False}]), {"ok": True})
+        self.assertAccepted(login(self.certs, card["name"], card["password"], secret=other))
+        self.assertNotIn(SECRET, ssh("cat /etc/config/peaphole"))
+
+    def test_networks(self):
+        self.addCleanup(ssh, "rm -f /etc/config/wireless")
+        write_file("/etc/config/wireless", "".join(
+            f"config wifi-iface\n\toption mode '{mode}'\n\toption ssid '{ssid}'\n\toption encryption '{encryption}'\n"
+            for ssid, mode, encryption in [("Guests B", "ap", "wpa2"), ("Guests A", "ap", "wpa3-mixed"), ("Guests A", "ap", "wpa2+ccmp"),
+                                           ("Home", "ap", "psk2"), ("Open", "ap", "none"), ("Uplink", "sta", "wpa2")]))
+        self.assertEqual(ubus("get_settings")["networks"], ["Guests A", "Guests B"])
 
     def test_switch_off(self):
         card = self.add("exampleguest")

@@ -63,6 +63,26 @@ test('bad input is explained and nothing is added', async ({ page }) => {
 	await expect(page.getByText('There are no guests yet.')).toBeVisible();
 });
 
+test('the choices for the validity', async ({ page }) => {
+	await logInToGuests(page);
+	await page.getByRole('button', { name: 'Add guest' }).click();
+	await expect(page.getByLabel('Valid for').locator('option')).toHaveText([ '1 hour', '1 day', '1 week', '1 month', 'Until a date' ]);
+	await expect(page.getByLabel('Valid for').locator('option:checked')).toHaveText('1 week');
+	await page.locator('.modal').getByRole('button', { name: 'Cancel' }).click();
+
+	for (const [ name, validity, hours ] of [ [ 'short', '1 hour', 1 ], [ 'long', '1 month', 30 * 24 ] ] as const) {
+		await addGuest(page, name, validity);
+		await page.locator('.peaphole-card').getByRole('button', { name: 'Close' }).click();
+
+		const end = new Date(Date.now() + hours * 3_600_000);
+		const dates = [ end, new Date(end.getTime() - 60_000) ].map(date => date.toLocaleString('en-US', {
+			timeZone: 'Europe/Berlin', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+		}));
+
+		expect(dates).toContain(await guestRow(page, name).locator('td').nth(1).innerText());
+	}
+});
+
 test('the printed page contains only the card', async ({ page }) => {
 	await logInToGuests(page);
 	await addGuest(page, 'printed', '1 day');

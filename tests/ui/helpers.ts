@@ -54,17 +54,18 @@ export function report(words: string): void {
 }
 
 // The access point that sends these reports
-export const REPORTER = { address: '192.168.1.2', secret: 'Example-Secret-0123456789' };
+export const REPORTER = { name: 'Bedroom', address: '192.168.1.2' };
 
 // One access point and no guests, also after a test that failed
-export async function resetRouter(page: Page, ...more: { address: string; secret: string }[]): Promise<void> {
+export async function resetRouter(page: Page, ...more: { name: string; address: string }[]): Promise<void> {
 	const session = (await call(page, '0'.repeat(32), 'session', 'login', { username: ROOT.name, password: ROOT.password })).ubus_rpc_session;
 
 	for (const guest of (await call(page, session, 'luci.peaphole', 'list_guests', {})).guests)
 		await call(page, session, 'luci.peaphole', 'remove_guest', { name: guest.name });
 
 	const result = await call(page, session, 'luci.peaphole', 'set_settings', { settings: {
-		enabled: true, session_hours: 8, aps: [ { address: '192.0.2.10', secret: 'Example-Secret-0123456789' }, ...more ]
+		enabled: true, session_hours: 8, secret: 'Example-Secret-0123456789', ssid: 'Example Guest', router_is_ap: false,
+		router_name: '', aps: [ { name: 'Office', address: '192.0.2.10' }, ...more ]
 	} });
 	expect(result).toEqual({ ok: true });
 }

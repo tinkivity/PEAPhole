@@ -125,7 +125,22 @@ export function get_connections(name) {
 
 	const guest = find_guest(loaded.guests, name);
 
-	return guest ? { connections: sessions.history(loaded.data, guest) } : NOT_FOUND;
+	if (!guest)
+		return NOT_FOUND;
+
+	const settings = store.load_settings();
+	const names = {};
+
+	for (let ap in settings.aps)
+		names[ap.address] = ap.name;
+
+	return {
+		connections: map(sessions.history(loaded.data, guest), c => ({
+			...c,
+			ap_name: names[c.ap] ?? '',
+			...((settings.router_is_ap && c.ap === settings.listen_addr) ? { ap_name: settings.router_name, router: true } : {})
+		}))
+	};
 };
 
 export function collect() {
@@ -235,6 +250,7 @@ export function get_status() {
 		...server.get_state(),
 		enabled: settings.enabled,
 		now: time(),
+		ssid: settings.ssid,
 		default_days: settings.default_days,
 		max_days: settings.max_days
 	};
@@ -243,13 +259,16 @@ export function get_status() {
 export function get_settings() {
 	const settings = store.load_settings();
 
+	settings.has_secret = length(settings.secret) > 0;
+	delete settings.secret;
 	settings.aps = map(settings.aps, ap => ({
 		id: ap.id,
+		name: ap.name,
 		address: ap.address,
-		has_secret: length(ap.secret) > 0
+		own_secret: length(ap.secret) > 0
 	}));
 
-	return { settings };
+	return { settings, networks: store.load_networks() };
 };
 
 export function set_settings(input) {
@@ -264,9 +283,10 @@ export function set_settings(input) {
 		for (let ap in settings.aps)
 			old[ap.id] = ap;
 
-		// Settings that are not given stay as they are
+		// Settings that are not given stay as they are. The page does not know the secret, and sends an
+		// empty one if it stays the same
 		for (let name in settings)
-			if (name != 'aps' && exists(input, name))
+			if (name != 'aps' && exists(input, name) && !(name == 'secret' && input.secret === ''))
 				settings[name] = input[name];
 
 		if (exists(input, 'aps')) {
@@ -281,8 +301,9 @@ export function set_settings(input) {
 
 				return {
 					id,
+					name: ap?.name ?? '',
 					address: ap?.address,
-					secret: length(ap?.secret) ? ap.secret : (known?.secret ?? '')
+					secret: (ap?.own_secret === true) ? (known?.secret ?? '') : ''
 				};
 			});
 		}

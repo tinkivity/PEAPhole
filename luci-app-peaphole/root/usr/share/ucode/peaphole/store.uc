@@ -8,7 +8,7 @@ import { is_id, is_name, is_note, is_password, to_number } from 'peaphole.valida
 
 const SETTINGS = 'peaphole';
 const GUESTS = 'peaphole_guests';
-const TEXTS = [ 'ssid', 'listen_addr', 'cert', 'key', 'ca' ];
+const TEXTS = [ 'ssid', 'listen_addr', 'secret', 'router_name', 'cert', 'key', 'ca' ];
 const NUMBERS = {
 	listen_port: 1822,
 	acct_port: 1823,
@@ -39,10 +39,29 @@ function commit(uci, config) {
 	return false;
 }
 
+// Up to version 0.2, every access point had a secret, and this router was one of them
+function convert_old(settings, main) {
+	const router = (main.router_is_ap == null && settings.listen_addr !== '')
+		? filter(settings.aps, ap => ap.address === settings.listen_addr)[0] : null;
+
+	if (settings.secret === '')
+		settings.secret = (router ?? settings.aps[0])?.secret ?? '';
+
+	// The router cannot have a secret of its own, so it stays in the list if that is needed
+	if (router && (router.secret === '' || router.secret === settings.secret)) {
+		settings.router_is_ap = true;
+		settings.aps = filter(settings.aps, ap => ap !== router);
+	}
+
+	for (let ap in settings.aps)
+		if (ap.secret === settings.secret)
+			ap.secret = '';
+}
+
 export function load_settings() {
 	const uci = open_uci();
 	const main = uci.get_all(SETTINGS, 'main') ?? {};
-	const settings = { enabled: main.enabled === '1', aps: [] };
+	const settings = { enabled: main.enabled === '1', router_is_ap: main.router_is_ap === '1', aps: [] };
 
 	for (let name in TEXTS)
 		settings[name] = main[name] ?? '';
@@ -54,10 +73,14 @@ export function load_settings() {
 	uci.foreach(SETTINGS, 'ap', section => {
 		push(settings.aps, {
 			id: section['.name'],
+			name: section.name ?? '',
 			address: section.address ?? '',
+			// Only if it differs from the shared secret of all others
 			secret: section.secret ?? ''
 		});
 	});
+
+	convert_old(settings, main);
 
 	return settings;
 };
@@ -68,7 +91,9 @@ export function save_settings(settings) {
 
 	uci.load(SETTINGS);
 	uci.set(SETTINGS, 'main', 'peaphole');
-	uci.set(SETTINGS, 'main', 'enabled', settings.enabled ? '1' : '0');
+
+	for (let name in [ 'enabled', 'router_is_ap' ])
+		uci.set(SETTINGS, 'main', name, settings[name] ? '1' : '0');
 
 	for (let name in [ ...TEXTS, ...keys(NUMBERS) ])
 		uci.set(SETTINGS, 'main', name, `${settings[name]}`);
@@ -78,7 +103,10 @@ export function save_settings(settings) {
 			return false;
 
 		uci.set(SETTINGS, ap.id, 'ap');
+		uci.set(SETTINGS, ap.id, 'name', ap.name);
 		uci.set(SETTINGS, ap.id, 'address', ap.address);
+
+		// An empty value deletes the option
 		uci.set(SETTINGS, ap.id, 'secret', ap.secret);
 		keep[ap.id] = true;
 	}
@@ -92,6 +120,18 @@ export function save_settings(settings) {
 			uci.delete(SETTINGS, id);
 
 	return commit(uci, SETTINGS);
+};
+
+// The names of this router's own networks with WPA Enterprise
+export function load_networks() {
+	const names = {};
+
+	open_uci().foreach('wireless', 'wifi-iface', section => {
+		if (section.mode === 'ap' && length(section.ssid) && match(section.encryption ?? '', /^(mixed-)?wpa/))
+			names[section.ssid] = true;
+	});
+
+	return sort(keys(names));
 };
 
 // Returns the valid guests, and how many entries were left out because they are not valid

@@ -4,8 +4,15 @@ The lines of a paragraph are not wrapped, as GitHub would show the line breaks i
 
 ## 0.3.0
 
+- One shared secret for all access points, instead of one for each
+- Access points can have names, such as "Office". The history of a guest shows them
+- A switch for "This router is an access point", so its address is not needed twice
+- The network name on the cards has a section of its own. If this router is an access point, it is chosen from a list instead of typed
+- New choices for the validity of a guest: 1 hour and 1 month
 - If settings are missing when you switch on the guest server, the message names them
 - The README explains step by step how to set up the Wi-Fi network, on the router itself or on another access point
+
+Settings of earlier versions are taken over. An access point with a different secret keeps it, until you let it use the shared one.
 
 ## 0.2.0
 

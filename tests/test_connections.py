@@ -50,7 +50,7 @@ class Connections(Backend):
         found = connections()
         self.assertEqual(len(found), 1, found)
         self.assertEqual({key: found[0][key] for key in found[0] if key != "start"}, {
-            "kind": "session", "end": 0, "device": OLD_DEVICE, "device_name": "Example-iPhone", "ap": HERE,
+            "kind": "session", "end": 0, "device": OLD_DEVICE, "device_name": "Example-iPhone", "ap": HERE, "ap_name": "",
             "network": "Example Guest", "downloaded": "4000000000", "uploaded": "1000", "reason": "", "count": 1})
 
         self.assertTrue(report(STOP, seconds=2, **same))

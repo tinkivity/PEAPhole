@@ -25,7 +25,8 @@ const callGetConnections = rpc.declare({
 	object: 'luci.peaphole', method: 'get_connections', params: [ 'name' ], reject: true
 });
 
-const DAY = 86400;
+const HOUR = 3600;
+const DAY = 24 * HOUR;
 const REFRESH_SECONDS = 10;
 const CERTIFICATE_WARNING_DAYS = 60;
 
@@ -224,6 +225,9 @@ return view.extend({
 		else if (!status.running)
 			warnings.push(_('The guest server is not running. Guests cannot log in.'));
 
+		if (status.enabled && !status.ssid)
+			warnings.push(_('The cards do not show the name of the Wi-Fi network yet. An administrator can choose it under "Settings".'));
+
 		if (status.enabled && status.check === false)
 			warnings.push(_('The saved configuration cannot be used: %s').format(status.message));
 
@@ -351,9 +355,15 @@ return view.extend({
 	openAdd() {
 		const status = this.status;
 		const now = this.now();
-		const presets = [ 1, 7 ].concat([ 1, 7 ].includes(status.default_days) ? [] : [ status.default_days ])
-			.filter(days => days <= status.max_days)
-			.sort((a, b) => a - b);
+		const preset = status.default_days * DAY;
+		const presets = [ [ HOUR, _('1 hour') ], [ DAY, _('1 day') ], [ 7 * DAY, _('1 week') ], [ 30 * DAY, _('1 month') ] ]
+			.filter(([ seconds ]) => seconds <= status.max_days * DAY);
+
+		if (!presets.some(([ seconds ]) => seconds == preset))
+			presets.push([ preset, _('%d days').format(status.default_days) ]);
+
+		presets.sort((a, b) => a[0] - b[0]);
+
 		const name = E('input', {
 			'id': 'peaphole-name', 'type': 'text', 'class': 'cbi-input-text', 'maxlength': 32,
 			'autocapitalize': 'none', 'autocorrect': 'off', 'autocomplete': 'off', 'spellcheck': 'false'
@@ -367,9 +377,9 @@ return view.extend({
 			'id': 'peaphole-validity', 'class': 'cbi-input-select',
 			'change': () => { dateField.style.display = validity.value ? 'none' : ''; }
 		}, [
-			...presets.map(days => E('option', {
-				'value': days, 'selected': (days == status.default_days) ? '' : null
-			}, [ (days == 1) ? _('1 day') : (days == 7) ? _('1 week') : _('%d days').format(days) ])),
+			...presets.map(([ seconds, text ]) => E('option', {
+				'value': seconds, 'selected': (seconds == preset) ? '' : null
+			}, [ text ])),
 			E('option', { 'value': '' }, [ _('Until a date') ])
 		]);
 
@@ -382,7 +392,7 @@ return view.extend({
 			dateField,
 			field('peaphole-note', _('Note (optional)'), note)
 		], _('Add guest'), 'cbi-button-add', async () => {
-			const expires = validity.value ? this.now() + validity.value * DAY : readDate(date, status, this.now());
+			const expires = validity.value ? this.now() + Number(validity.value) : readDate(date, status, this.now());
 
 			return checked(callAddGuest(name.value, expires, note.value.trim())).then(result => {
 				this.showCard(result.card);
@@ -462,8 +472,10 @@ return view.extend({
 					c.device_name ? E('div', {}, [ E('small', {}, [ c.device ]) ]) : ''
 				]),
 				E('td', { 'class': 'td', 'data-title': titles[3] }, [
-					c.network || c.ap,
-					c.network ? E('div', {}, [ E('small', {}, [ c.ap ]) ]) : ''
+					c.ap_name || (c.router ? _('This router') : c.ap),
+					E('div', {}, [ E('small', {}, [
+						[ c.network, (c.ap_name || c.router) ? c.ap : '' ].filter(text => text).join(', ')
+					]) ])
 				]),
 				E('td', { 'class': 'td', 'data-title': titles[4] }, [ (c.kind == 'session') ? '↓ %1024mB ↑ %1024mB'.format(c.downloaded, c.uploaded) : '–' ])
 			]))

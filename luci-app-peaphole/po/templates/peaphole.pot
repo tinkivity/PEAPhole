@@ -1,344 +1,403 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8"
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:372
+#: htdocs/luci-static/resources/view/peaphole/guests.js:363
 msgid "%d days"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:98
+#: htdocs/luci-static/resources/view/peaphole/guests.js:99
 msgid "%d h %d min"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:98
+#: htdocs/luci-static/resources/view/peaphole/guests.js:99
 msgid "%d min"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:415
+#: htdocs/luci-static/resources/view/peaphole/settings.js:153
+msgid "%s (not found on this router)"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:425
 msgid "%s is online at the moment."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:244
+#: htdocs/luci-static/resources/view/peaphole/guests.js:248
 msgid "%s, valid until %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:444
+#: htdocs/luci-static/resources/view/peaphole/guests.js:454
 msgid "(%d times)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:372
+#: htdocs/luci-static/resources/view/peaphole/guests.js:359
 msgid "1 day"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:372
+#: htdocs/luci-static/resources/view/peaphole/guests.js:359
+msgid "1 hour"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:359
+msgid "1 month"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:359
 msgid "1 week"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:104
+#: htdocs/luci-static/resources/view/peaphole/settings.js:79
 msgid "16 to 64 characters"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:113
+#: htdocs/luci-static/resources/view/peaphole/settings.js:81
 msgid "16 to 64 characters, without spaces, quotes, backslash, backtick and $"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:56
+#: htdocs/luci-static/resources/view/peaphole/settings.js:62
 msgid ""
 "A guest server of its own checks the logins to the guest Wi-Fi. It does not "
 "change other RADIUS settings on this router."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:52
+#: htdocs/luci-static/resources/view/peaphole/guests.js:53
 msgid ""
 "A name has 1 to 32 characters: lowercase letters, digits, dots, hyphens and "
 "underscores."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:437
+#: htdocs/luci-static/resources/view/peaphole/guests.js:447
 msgid "Access point"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:82
+#: htdocs/luci-static/resources/view/peaphole/settings.js:102
 msgid "Access points"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:77
+#: htdocs/luci-static/resources/view/peaphole/settings.js:87
 msgid "Accounting port"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:319
+#: htdocs/luci-static/resources/view/peaphole/guests.js:323
 msgid "Active"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:89
+#: htdocs/luci-static/resources/view/peaphole/settings.js:122
 msgid "Add access point"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:205
-#: htdocs/luci-static/resources/view/peaphole/guests.js:378
-#: htdocs/luci-static/resources/view/peaphole/guests.js:384
+#: htdocs/luci-static/resources/view/peaphole/guests.js:206
+#: htdocs/luci-static/resources/view/peaphole/guests.js:388
+#: htdocs/luci-static/resources/view/peaphole/guests.js:394
 msgid "Add guest"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:95
+#: htdocs/luci-static/resources/view/peaphole/settings.js:132
 msgid "Address or subnet"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:135
+#: htdocs/luci-static/resources/view/peaphole/settings.js:173
 msgid ""
 "After this time, a device must log in again. It does this by itself. A "
 "removed guest can stay online this long."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:503
+#: htdocs/luci-static/resources/view/peaphole/guests.js:515
 msgid ""
 "Android 13 or later: Your phone asks whether to trust this network. Compare "
 "the certificate with this card before you agree."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:123
+#: htdocs/luci-static/resources/view/peaphole/settings.js:99
 msgid "CA certificate"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:338
+#: htdocs/luci-static/resources/view/peaphole/guests.js:342
 msgid "Cancel"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:288
+#: htdocs/luci-static/resources/view/peaphole/guests.js:292
 msgid "Card"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:119
+#: htdocs/luci-static/resources/view/peaphole/settings.js:95
 msgid "Certificate"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:290
-#: htdocs/luci-static/resources/view/peaphole/guests.js:399
+#: htdocs/luci-static/resources/view/peaphole/guests.js:294
+#: htdocs/luci-static/resources/view/peaphole/guests.js:409
 msgid "Change the end date of %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:501
+#: htdocs/luci-static/resources/view/peaphole/guests.js:513
 msgid "Choose the Wi-Fi network and type the user name and the password."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:430
-#: htdocs/luci-static/resources/view/peaphole/guests.js:507
+#: htdocs/luci-static/resources/view/peaphole/guests.js:440
+#: htdocs/luci-static/resources/view/peaphole/guests.js:519
 msgid "Close"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:257
+#: htdocs/luci-static/resources/view/peaphole/guests.js:261
 msgid "Connection"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:426
+#: htdocs/luci-static/resources/view/peaphole/guests.js:436
 msgid "Connections of %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:437
+#: htdocs/luci-static/resources/view/peaphole/guests.js:447
 msgid "Data"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:128
+#: htdocs/luci-static/resources/view/peaphole/settings.js:166
 msgid "Default validity (days)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:138
+#: htdocs/luci-static/resources/view/peaphole/settings.js:176
 msgid "Delete expired guests after (days)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:437
+#: htdocs/luci-static/resources/view/peaphole/guests.js:447
 msgid "Device"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:196
+#: htdocs/luci-static/resources/view/peaphole/settings.js:116
+msgid ""
+"Enter the address of the access point itself, not of a controller. It should "
+"be a fixed address."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:197
 msgid ""
 "Every guest logs in to the guest Wi-Fi with a user name and password of "
 "their own."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:317
+#: htdocs/luci-static/resources/view/peaphole/settings.js:159
+msgid "Exactly as in the settings of the access points."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:321
 msgid "Expired"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:319
+#: htdocs/luci-static/resources/view/peaphole/guests.js:323
 msgid "Expires today"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:290
+#: htdocs/luci-static/resources/view/peaphole/guests.js:294
 msgid "Extend"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:242
+#: htdocs/luci-static/resources/view/peaphole/guests.js:246
 msgid "Failed"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:437
+#: htdocs/luci-static/resources/view/peaphole/guests.js:447
 msgid "From"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:126
+#: htdocs/luci-static/resources/view/peaphole/settings.js:164
 msgid "Guest accounts"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:240
-#: htdocs/luci-static/resources/view/peaphole/settings.js:60
+#: htdocs/luci-static/resources/view/peaphole/settings.js:143
+msgid "Guest card"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:244
+#: htdocs/luci-static/resources/view/peaphole/settings.js:66
 msgid "Guest server"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:194
+#: htdocs/luci-static/resources/view/peaphole/guests.js:195
 #: root/usr/share/luci/menu.d/luci-app-peaphole.json:14
 msgid "Guests"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:285
+#: htdocs/luci-static/resources/view/peaphole/guests.js:289
 msgid "History"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:428
+#: htdocs/luci-static/resources/view/peaphole/settings.js:118
+msgid ""
+"In the settings of the access point, choose WPA Enterprise, and enter the "
+"listen address and the shared secret for two RADIUS servers: authentication "
+"with the listen port, and accounting with the accounting port."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/settings.js:106
+msgid "It sends out the guest Wi-Fi itself."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/settings.js:139
+msgid "Keeps its old secret"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:438
 msgid "Kept for 30 days at most, and only until the router restarts."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:241
+#: htdocs/luci-static/resources/view/peaphole/guests.js:245
 msgid "Last configuration check"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:365
+#: htdocs/luci-static/resources/view/peaphole/guests.js:375
 msgid "Last day"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:301
+#: htdocs/luci-static/resources/view/peaphole/guests.js:305
 msgid "Last seen %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:69
+#: htdocs/luci-static/resources/view/peaphole/settings.js:72
 msgid "Listen address"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:73
+#: htdocs/luci-static/resources/view/peaphole/settings.js:83
 msgid "Listen port"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:213
+#: htdocs/luci-static/resources/view/peaphole/guests.js:214
 msgid "Log out"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:443
+#: htdocs/luci-static/resources/view/peaphole/guests.js:453
 msgid "Login refused: expired"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:443
+#: htdocs/luci-static/resources/view/peaphole/guests.js:453
 msgid "Login refused: wrong password"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:380
+#: htdocs/luci-static/resources/view/peaphole/guests.js:390
 msgid "Lowercase letters, digits, dots, hyphens and underscores."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:131
+#: htdocs/luci-static/resources/view/peaphole/settings.js:169
 msgid "Maximum validity (days)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:257
+#: htdocs/luci-static/resources/view/peaphole/guests.js:261
+#: htdocs/luci-static/resources/view/peaphole/settings.js:128
 msgid "Name"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:485
+#: htdocs/luci-static/resources/view/peaphole/guests.js:497
 msgid "Name of the certificate"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:62
-msgid "Needs all settings on this page."
+#: htdocs/luci-static/resources/view/peaphole/settings.js:109
+msgid "Name of this access point"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:65
+#: htdocs/luci-static/resources/view/peaphole/settings.js:69
+msgid ""
+"Needs the listen address, the shared secret, the server certificate and an "
+"access point."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/settings.js:146
+#: htdocs/luci-static/resources/view/peaphole/settings.js:158
 msgid "Network name (SSID)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:401
+#: htdocs/luci-static/resources/view/peaphole/guests.js:411
 msgid "New last day"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:416
+#: htdocs/luci-static/resources/view/peaphole/guests.js:426
 msgid ""
 "New logins fail immediately. A device that is already online can stay "
 "connected until its session ends."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:453
+#: htdocs/luci-static/resources/view/peaphole/guests.js:463
 msgid "No connections since the router started."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:244
+#: htdocs/luci-static/resources/view/peaphole/guests.js:248
 msgid "None"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:242
+#: htdocs/luci-static/resources/view/peaphole/guests.js:246
 msgid "None yet"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:246
+#: htdocs/luci-static/resources/view/peaphole/guests.js:250
 msgid ""
 "None yet. To see who is online, set the accounting server in the access "
 "points."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:247
+#: htdocs/luci-static/resources/view/peaphole/settings.js:149
+msgid "Not chosen"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:251
 msgid "Not confirmed as synchronized"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:240
+#: htdocs/luci-static/resources/view/peaphole/guests.js:244
 msgid "Not running"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:383
+#: htdocs/luci-static/resources/view/peaphole/guests.js:393
 msgid "Note (optional)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:66
+#: htdocs/luci-static/resources/view/peaphole/guests.js:67
 msgid "Nothing was changed. FreeRADIUS does not accept the configuration: %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:68
+#: htdocs/luci-static/resources/view/peaphole/guests.js:69
 msgid "Nothing was changed. The guest server did not start: %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:70
+#: htdocs/luci-static/resources/view/peaphole/guests.js:71
 msgid "Nothing was changed. The router could not save the change."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:64
+#: htdocs/luci-static/resources/view/peaphole/guests.js:65
 msgid "Nothing was changed. There is a problem with the server certificate: %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:400
+#: htdocs/luci-static/resources/view/peaphole/guests.js:410
 msgid "Now valid until %s. The password stays the same."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:504
+#: htdocs/luci-static/resources/view/peaphole/settings.js:130
+msgid "Office"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:516
 msgid ""
 "Older Android versions may need the CA certificate installed first. Ask your "
 "host."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:299
-#: htdocs/luci-static/resources/view/peaphole/guests.js:447
+#: htdocs/luci-static/resources/view/peaphole/guests.js:303
+#: htdocs/luci-static/resources/view/peaphole/guests.js:457
 msgid "Online"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:299
+#: htdocs/luci-static/resources/view/peaphole/guests.js:303
 msgid "Online with %d devices"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:66
-msgid ""
-"Only shown on the card. The Wi-Fi network itself is set up in the access "
-"points."
+#: htdocs/luci-static/resources/view/peaphole/settings.js:109
+msgid "Optional, for example \"Office\". Shown in the history of a guest."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/settings.js:115
+msgid "Other access points"
 msgstr ""
 
 #: root/usr/share/luci/menu.d/luci-app-peaphole.json:3
 msgid "PEAPhole"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:56
+#: htdocs/luci-static/resources/view/peaphole/settings.js:62
 msgid "PEAPhole settings"
 msgstr ""
 
@@ -350,72 +409,66 @@ msgstr ""
 msgid "PEAPhole: settings and connections (administrator)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:483
+#: htdocs/luci-static/resources/view/peaphole/guests.js:495
 msgid "Password"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:117
+#: htdocs/luci-static/resources/view/peaphole/settings.js:93
 msgid ""
 "Paths of files in PEM format on this router, for example in /etc/peaphole/."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:509
+#: htdocs/luci-static/resources/view/peaphole/guests.js:521
 msgid "Print"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:121
+#: htdocs/luci-static/resources/view/peaphole/settings.js:97
 msgid "Private key"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:246
+#: htdocs/luci-static/resources/view/peaphole/guests.js:250
 msgid "Received"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:292
-#: htdocs/luci-static/resources/view/peaphole/guests.js:417
+#: htdocs/luci-static/resources/view/peaphole/guests.js:296
+#: htdocs/luci-static/resources/view/peaphole/guests.js:427
 msgid "Remove"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:292
+#: htdocs/luci-static/resources/view/peaphole/guests.js:296
 msgid "Remove %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:414
+#: htdocs/luci-static/resources/view/peaphole/guests.js:424
 msgid "Remove %s?"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:245
+#: htdocs/luci-static/resources/view/peaphole/guests.js:249
 msgid "Reports from access points"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:240
+#: htdocs/luci-static/resources/view/peaphole/guests.js:244
 msgid "Running"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:486
+#: htdocs/luci-static/resources/view/peaphole/guests.js:498
 msgid "SHA-256 fingerprint of the certificate"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:402
+#: htdocs/luci-static/resources/view/peaphole/guests.js:412
 msgid "Save"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:243
-#: htdocs/luci-static/resources/view/peaphole/settings.js:116
+#: htdocs/luci-static/resources/view/peaphole/guests.js:247
+#: htdocs/luci-static/resources/view/peaphole/settings.js:92
 msgid "Server certificate"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:134
+#: htdocs/luci-static/resources/view/peaphole/settings.js:172
 msgid "Session length (hours)"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:83
-msgid ""
-"Set the same address, port and shared secret in the settings of the access "
-"point, under \"WPA Enterprise\" and \"RADIUS\"."
-msgstr ""
-
-#: htdocs/luci-static/resources/view/peaphole/settings.js:104
+#: htdocs/luci-static/resources/view/peaphole/settings.js:79
 msgid "Set, not shown"
 msgstr ""
 
@@ -423,84 +476,107 @@ msgstr ""
 msgid "Settings"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:100
+#: htdocs/luci-static/resources/view/peaphole/settings.js:76
 msgid "Shared secret"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:288
+#: htdocs/luci-static/resources/view/peaphole/guests.js:292
 msgid "Show the card of %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:285
+#: htdocs/luci-static/resources/view/peaphole/guests.js:289
 msgid "Show the connections of %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:209
-#: htdocs/luci-static/resources/view/peaphole/guests.js:257
+#: htdocs/luci-static/resources/view/peaphole/guests.js:210
+#: htdocs/luci-static/resources/view/peaphole/guests.js:261
 msgid "Status"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:242
+#: htdocs/luci-static/resources/view/peaphole/guests.js:246
 msgid "Successful"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:240
+#: htdocs/luci-static/resources/view/peaphole/guests.js:244
 msgid "Switched off"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:62
+#: htdocs/luci-static/resources/view/peaphole/settings.js:68
 msgid "Switched on"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:247
+#: htdocs/luci-static/resources/view/peaphole/guests.js:251
 msgid "Synchronized"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:247
+#: htdocs/luci-static/resources/view/peaphole/guests.js:251
 msgid "System clock"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:70
+#: htdocs/luci-static/resources/view/peaphole/settings.js:73
 msgid ""
 "The address of this router that the access points use. The firewall must "
 "allow them to reach it."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:56
+#: htdocs/luci-static/resources/view/peaphole/guests.js:229
+msgid ""
+"The cards do not show the name of the Wi-Fi network yet. An administrator "
+"can choose it under \"Settings\"."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/settings.js:103
+msgid ""
+"The devices that send out the guest Wi-Fi. They ask this server whether a "
+"login is correct, and it answers only the devices listed here."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:57
 msgid "The end date must be in the future and within the maximum validity."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:225
+#: htdocs/luci-static/resources/view/peaphole/guests.js:226
 msgid "The guest server is not running. Guests cannot log in."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:62
+#: htdocs/luci-static/resources/view/peaphole/guests.js:63
 msgid "The guest server is switched off."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:223
+#: htdocs/luci-static/resources/view/peaphole/guests.js:224
 msgid ""
 "The guest server is switched off. An administrator can set it up and switch "
 "it on under \"Settings\"."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:54
+#: htdocs/luci-static/resources/view/peaphole/settings.js:147
+msgid "The networks of this router with WPA Enterprise."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:55
 msgid "The note is too long."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/settings.js:77
+msgid ""
+"The password between the access points and this server. Make one up here, "
+"and enter the same one in the settings of the Wi-Fi network. Guests never "
+"see it."
 msgstr ""
 
 #: htdocs/luci-static/resources/view/peaphole/settings.js:33
 msgid "The router could not save the settings."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:228
+#: htdocs/luci-static/resources/view/peaphole/guests.js:232
 msgid "The saved configuration cannot be used: %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:233
+#: htdocs/luci-static/resources/view/peaphole/guests.js:237
 msgid "The server certificate expires in %d days."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:231
+#: htdocs/luci-static/resources/view/peaphole/guests.js:235
 msgid "The server certificate has expired. Devices may refuse to log in."
 msgstr ""
 
@@ -523,86 +599,99 @@ msgstr ""
 msgid "The settings were not saved: %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:262
+#: htdocs/luci-static/resources/view/peaphole/guests.js:266
 msgid "There are no guests yet."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:58
+#: htdocs/luci-static/resources/view/peaphole/guests.js:59
 msgid "There is already a guest with this name."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:60
+#: htdocs/luci-static/resources/view/peaphole/guests.js:61
 msgid "This guest does not exist anymore."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:85
-msgid ""
-"To see who is online, also set the accounting server there: the same address "
-"and shared secret, and the accounting port."
+#: htdocs/luci-static/resources/view/peaphole/guests.js:475
+#: htdocs/luci-static/resources/view/peaphole/settings.js:111
+msgid "This router"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:78
+#: htdocs/luci-static/resources/view/peaphole/settings.js:148
+msgid ""
+"This router has no network with WPA Enterprise yet. Create it under "
+"\"Network\" and \"Wireless\", then choose it here."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/settings.js:105
+msgid "This router is an access point"
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/settings.js:88
 msgid "UDP. Access points report here who is connected."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:73
+#: htdocs/luci-static/resources/view/peaphole/settings.js:83
 msgid "UDP. Another RADIUS server often uses 1812."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:72
+#: htdocs/luci-static/resources/view/peaphole/guests.js:73
 #: htdocs/luci-static/resources/view/peaphole/settings.js:35
 msgid "Unexpected error: %s"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:440
+#: htdocs/luci-static/resources/view/peaphole/guests.js:450
 msgid "Unknown, as the access point does not report it"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:437
+#: htdocs/luci-static/resources/view/peaphole/guests.js:447
 msgid "Until"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:373
+#: htdocs/luci-static/resources/view/peaphole/guests.js:383
 msgid "Until a date"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:379
-#: htdocs/luci-static/resources/view/peaphole/guests.js:482
+#: htdocs/luci-static/resources/view/peaphole/guests.js:389
+#: htdocs/luci-static/resources/view/peaphole/guests.js:494
 msgid "User name"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:381
+#: htdocs/luci-static/resources/view/peaphole/guests.js:391
 msgid "Valid for"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:257
-#: htdocs/luci-static/resources/view/peaphole/guests.js:484
+#: htdocs/luci-static/resources/view/peaphole/guests.js:261
+#: htdocs/luci-static/resources/view/peaphole/guests.js:496
 msgid "Valid until"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:481
+#: htdocs/luci-static/resources/view/peaphole/settings.js:144
+msgid "What the cards show. The guest server works without it."
+msgstr ""
+
+#: htdocs/luci-static/resources/view/peaphole/guests.js:493
 msgid "Wi-Fi network"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:119
+#: htdocs/luci-static/resources/view/peaphole/settings.js:95
 msgid "With intermediate certificates, if there are any."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/settings.js:121
+#: htdocs/luci-static/resources/view/peaphole/settings.js:97
 msgid "Without a passphrase."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:494
+#: htdocs/luci-static/resources/view/peaphole/guests.js:506
 msgid "Your access to the guest Wi-Fi"
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:502
+#: htdocs/luci-static/resources/view/peaphole/guests.js:514
 msgid ""
 "iPhone and iPad: On the first login, the certificate is shown as \"Not "
 "Trusted\". This is expected. Compare its name and fingerprint (under \"More "
 "Details\") with this card. Tap \"Trust\" only if they are the same."
 msgstr ""
 
-#: htdocs/luci-static/resources/view/peaphole/guests.js:96
+#: htdocs/luci-static/resources/view/peaphole/guests.js:97
 msgid "less than a minute"
 msgstr ""

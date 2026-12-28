@@ -14,8 +14,12 @@ class Wifi(RouterTest):
     def setUpClass(cls):
         super().setUpClass()
         # OpenWrt recognizes the radios only at the next start
-        ssh("""apk update >/dev/null && apk add wpad-mbedtls kmod-mac80211-hwsim iw >/dev/null
-wifi config
+        # The internet connection comes up after the web server
+        ssh("""n=0
+until apk update >/dev/null && apk add wpad-mbedtls kmod-mac80211-hwsim iw >/dev/null; do
+	n=$((n + 1)); [ $n -lt 15 ] || exit 1; sleep 2
+done""")
+        ssh("""wifi config
 uci -q delete wireless.radio0.country; uci -q delete wireless.radio1.country
 uci batch <<END
 set wireless.radio0.band=2g
@@ -51,7 +55,7 @@ sync; reboot""" % {"server": SERVER, "secret": SECRET}, check=False)
         return ubus("list_guests")["guests"][0]
 
     def test_a_visit(self):
-        self.assertEqual(self.settings(aps=[{"address": SERVER, "secret": SECRET}]), {"ok": True})
+        self.assertEqual(self.settings(router_is_ap=True, router_name="Office", aps=[]), {"ok": True})
         card = ubus("add_guest", name="exampleguest", expires=self.in_days(1), note="")["card"]
         self.wait_for("The network is not on the air", lambda: '"ENABLED"' in ssh("ubus call hostapd.guests get_status", check=False))
 
@@ -71,8 +75,9 @@ iw phy phy1 interface add phone type managed
 wpa_supplicant -B -P /tmp/phone.pid -i phone -c /tmp/phone.conf </dev/null >/tmp/phone.log 2>&1""")
         self.wait_for("The phone is not online", lambda: self.guest()["online"] == 1)
         found = ubus("get_connections", name="exampleguest")["connections"]
-        self.assertEqual([(c["kind"], c["end"], c["device"], c["network"], c["ap"]) for c in found],
-                         [("session", 0, PHONE, "Example Guest", SERVER)])
+        self.assertEqual([(c["kind"], c["end"], c["device"], c["network"], c["ap"], c["ap_name"], c["router"]) for c in found],
+                         [("session", 0, PHONE, "Example Guest", SERVER, "Office", True)])
+        self.assertEqual(ubus("get_settings")["networks"], ["Example Guest"])
 
         ssh("kill $(cat /tmp/phone.pid)")
         self.wait_for("The phone is still online", lambda: self.guest()["online"] == 0)

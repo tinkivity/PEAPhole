@@ -25,22 +25,58 @@ test('settings are saved, and refused ones are explained', async ({ page }) => {
 	await page.getByLabel('Session length (hours)').fill('4');
 	await page.getByRole('button', { name: 'Add access point' }).click();
 	const row = page.locator('.cbi-section-table-row').nth(1);
-	await row.locator('input[type=text]').first().fill('192.0.2.11');
-	await row.locator('input[type=password]').fill('Another-Secret-0123456789');
+	await row.locator('input[type=text]').nth(0).fill('Bedroom');
+	await row.locator('input[type=text]').nth(1).fill('192.0.2.11');
 	await saveSettings(page);
 	await expect(page.getByLabel('Session length (hours)')).toHaveValue('4');
 	await expect(page.locator('.cbi-section-table-row')).toHaveCount(2);
+	await expect(page.locator('input[value="Bedroom"]')).toBeVisible();
 
-	// Remove the first one and add another: no mix-up of the secrets
+	// Remove the first one and add another
 	await page.locator('.cbi-section-table-row').first().getByRole('button', { name: 'Delete' }).click();
 	await expect(page.locator('.cbi-section-table-row')).toHaveCount(1);
 	await page.getByRole('button', { name: 'Add access point' }).click();
 	await expect(page.locator('.cbi-section-table-row')).toHaveCount(2);
-	await row.locator('input[type=text]').first().fill('192.0.2.10');
-	await row.locator('input[type=password]').fill('Example-Secret-0123456789');
-	await page.getByLabel('Session length (hours)').fill('8');
+	await row.locator('input[type=text]').nth(1).fill('192.0.2.10');
 	await saveSettings(page);
 	await expect(page.locator('.cbi-section-table-row')).toHaveCount(2);
+	await expect(page.locator('input[value="Bedroom"]')).toBeVisible();
+	expect(errors).toEqual([]);
+});
+
+test('this router as the access point, and the name on the cards', async ({ page }) => {
+	const errors = await logInToSettings(page);
+	const router = page.locator('#cbi-json-main-router_is_ap input[type=checkbox]');
+	const list = page.locator('#cbi-json-main-ssid_router select');
+	const text = page.locator('#cbi-json-main-ssid_other input');
+
+	// Another access point: any name can be typed
+	await expect(list).toBeHidden();
+	await expect(text).toHaveValue('Example Guest');
+	await text.fill('Example Elsewhere');
+	await saveSettings(page);
+	await expect(text).toHaveValue('Example Elsewhere');
+
+	// This router: its own networks with WPA Enterprise, and the old value
+	await router.setChecked(true);
+	await expect(text).toBeHidden();
+	await expect(list.locator('option')).toHaveText([ 'Not chosen', 'Example Guest', 'Example Elsewhere (not found on this router)' ]);
+	await list.selectOption('Example Guest');
+	await page.getByLabel('Name of this access point').fill('Hall');
+
+	await page.locator('.cbi-section-table-row').getByRole('button', { name: 'Delete' }).click();
+
+	await saveSettings(page);
+	await expect(router).toBeChecked();
+	await expect(list).toHaveValue('Example Guest');
+	await expect(page.getByLabel('Name of this access point')).toHaveValue('Hall');
+
+	// The guest server does not need the name, but the cards do
+	await list.selectOption({ label: 'Not chosen' });
+	await saveSettings(page);
+	await openGuests(page);
+	await expect(page.locator('#peaphole-guests')).toContainText('The cards do not show the name of the Wi-Fi network yet.');
+	await expect(page.locator('#peaphole-guests')).toContainText('Running');
 	expect(errors).toEqual([]);
 });
 

@@ -103,15 +103,17 @@ cards changes too, and devices ask their owners again.
 
 Open **Services → PEAPhole → Settings** and fill in:
 
-- **Network name (SSID):** the name of the Wi-Fi network for your guests. You create the network in step 3.
 - **Listen address:** the address of this router in the network of the access points, often `192.168.1.1`.
-- **Access points:** choose "Add access point", and enter the address of the device that sends out the Wi-Fi.
-  If that is this router itself, enter the listen address again. Make up a shared secret of 16 to 64
-  characters, and write it down for step 3. It is the password between the access point and PEAPhole.
-  Guests never see it.
+- **Shared secret:** make up 16 to 64 characters, and write them down for step 3. It is the password between the
+  access points and PEAPhole, and the same for all of them. Guests never see it.
 - **Certificate, private key and CA certificate:** the paths of the three files from step 1:
   `/etc/peaphole/server.pem`, `/etc/peaphole/server.key` and `/etc/peaphole/ca.pem`. The gray text in the empty
   fields is only an example, so type the paths in.
+- **Access points:** the devices that send out the Wi-Fi. A phone never talks to PEAPhole directly. The access
+  point asks for it, and PEAPhole answers only the ones you list here.
+  - If this router sends out the Wi-Fi itself, tick "This router is an access point".
+  - Add every other access point with its address, and a name such as "Office" if you like. The address should
+    be a fixed one. Enter the access points themselves, not a controller that manages them.
 
 The other settings can stay as they are. Tick "Switched on" and save. If something is missing or wrong, for
 example a certificate that does not belong to the key, PEAPhole says so and keeps the settings that worked.
@@ -125,16 +127,17 @@ Now create the Wi-Fi network that your guests will use. In a normal Wi-Fi networ
 password. In this one, every guest has a user name and a password of their own. The access point cannot check
 them itself, so it asks PEAPhole at every login. This kind of network is called WPA Enterprise.
 
-For that, the access point needs these values. You entered them in PEAPhole's settings in step 2:
+For that, the access point needs these values. Except for the network name, you entered them in PEAPhole's
+settings in step 2:
 
 | The access point needs | Take it from PEAPhole's settings |
 |---|---|
-| Network name | Network name (SSID) |
+| Network name | Choose one now, for example "Example Guest" |
 | Authentication server: address | Listen address |
 | Authentication server: port | Listen port, normally 1822 |
 | Accounting server: address | Listen address, the same as above |
 | Accounting server: port | Accounting port, normally 1823 |
-| Shared secret, for both servers | The one you entered for this access point. PEAPhole does not show it again |
+| Shared secret, for both servers | Shared secret. PEAPhole does not show it again |
 
 The authentication server checks the logins. The accounting server is told who is connected. Without it, guests
 can log in, but PEAPhole knows only when a guest last did so.
@@ -172,17 +175,29 @@ could do before.
 3. On the tab "Wireless Security", choose **WPA2-EAP** as "Encryption". This is LuCI's name for WPA Enterprise.
 4. Fill in "RADIUS Authentication Server", "Port" and "Secret", and the same three for "RADIUS Accounting", with
    the values from the table.
-5. Choose "Save", and then "Save & Apply" on the page below.
+5. The secrets are shown as dots. Use the button next to them to check that they are right.
+6. Choose "Save", and then "Save & Apply" on the page below.
 
-**Finally,** check the list "Access points" in PEAPhole's settings. The router asks itself here, so the list
-must contain its own listen address.
+**Finally,** open PEAPhole's settings again. Check that "This router is an access point" is ticked, choose the new
+network under "Guest card", and save. The cards for your guests then show its name.
 
 #### Option B: Another device is the access point
 
 1. Open the settings of the access point and create a new Wi-Fi network.
 2. As security, choose WPA Enterprise. It can also be called WPA2-Enterprise, WPA2-EAP or 802.1X.
 3. Enter the values from the table. The servers are often called "RADIUS".
-4. Check that the list "Access points" in PEAPhole's settings contains the address of this device.
+4. Open PEAPhole's settings again. Check that the list "Other access points" contains the address of this device,
+   enter the name of the network under "Guest card", and save. The cards for your guests then show it.
+
+Several access points, for example four that are managed together, all get the same values. In PEAPhole, add
+each of them to the list:
+
+| Name | Address |
+|---|---|
+| Office | 192.0.2.11 |
+| Bedroom | 192.0.2.12 |
+| Kitchen | 192.0.2.13 |
+| Garden | 192.0.2.14 |
 
 #### Check that it works
 

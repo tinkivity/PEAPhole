@@ -59,21 +59,27 @@ check('expires as text', v.is_expires('1001', 1000, 90), false);
 const settings = {
 	enabled: true, ssid: 'Example Guest', listen_addr: '192.0.2.1', listen_port: 1822, acct_port: 1823,
 	cert: '/a', key: '/b', ca: '/c', default_days: 7, max_days: 90, session_hours: 8, retention_days: 30,
-	aps: [ { id: 'a', address: '192.0.2.2', secret: '0123456789abcdef' } ]
+	secret: '0123456789abcdef', router_is_ap: false, router_name: '',
+	aps: [ { id: 'a', name: 'Office', address: '192.0.2.2', secret: '' } ]
 };
 const ap = settings.aps[0];
 
 check('good settings', v.check_settings(settings), null);
 check('empty settings, off', v.check_settings({
-	...settings, enabled: false, ssid: '', listen_addr: '', cert: '', key: '', ca: '', aps: [] }), null);
+	...settings, enabled: false, ssid: '', listen_addr: '', secret: '', cert: '', key: '', ca: '', aps: [] }), null);
+check('no name for the cards', v.check_settings({ ...settings, ssid: '' }), null);
+check('only this router', v.check_settings({ ...settings, router_is_ap: true, aps: [] }), null);
+check('this router, and others', v.check_settings({ ...settings, router_is_ap: true }), null);
+check('this router twice', v.check_settings({ ...settings, router_is_ap: true, aps: [ { ...ap, address: '192.0.2.1' } ] })?.field, 'aps');
 
 for (let bad in [
-	{ enabled: 1 }, { enabled: 'true' }, { ssid: '' }, { ssid: LONG + 'x' }, { ssid: 'a\nb' }, { ssid: null },
+	{ enabled: 1 }, { enabled: 'true' }, { secret: '' }, { secret: 'short' }, { secret: null }, { router_is_ap: 1 }, { router_name: 'a\nb' },
+	{ ssid: LONG + 'x' }, { ssid: 'a\nb' }, { ssid: null },
 	{ listen_addr: '' }, { listen_addr: 'router' }, { listen_port: 0 }, { listen_port: 65536 }, { listen_port: '1822' },
 	{ acct_port: 0 }, { acct_port: 1822 }, { acct_port: '1823' },
 	{ cert: '' }, { key: 'b' }, { ca: '/c d' }, { default_days: 91 }, { default_days: 0 }, { max_days: 366 },
 	{ session_hours: 25 }, { session_hours: 0.5 }, { retention_days: -1 },
-	{ aps: [] }, { aps: null }, { aps: [ null ] }, { aps: [ { ...ap, address: '' } ] }, { aps: [ { ...ap, secret: 'short' } ] },
+	{ aps: [] }, { aps: null }, { aps: [ null ] }, { aps: [ { ...ap, address: '' } ] }, { aps: [ { ...ap, secret: 'short' } ] }, { aps: [ { ...ap, name: 'a\nb' } ] },
 	{ aps: [ ap, { ...ap, id: 'b' } ] }
 ]) {
 	const field = keys(bad)[0];
@@ -82,8 +88,8 @@ for (let bad in [
 		(field == 'max_days') ? 'max_days' : field);
 }
 
-check('all missing settings are named', v.check_settings({ ...settings, cert: '', key: '', ca: '', aps: [] })?.message,
-	'To switch on the guest server, also fill in: Access points, Certificate, Private key, CA certificate');
+check('all missing settings are named', v.check_settings({ ...settings, secret: '', cert: '', key: '', ca: '', aps: [] })?.message,
+	'To switch on the guest server, also fill in: Shared secret, Access points, Certificate, Private key, CA certificate');
 
 const seen = {};
 

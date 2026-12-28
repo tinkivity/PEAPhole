@@ -30,7 +30,7 @@ security {
 	status_server = no
 }
 
-{% for (let i, ap in settings.aps): %}
+{% for (let i, ap in clients): %}
 client ap{{ i }} {
 	{{ index(ap.address, ':') >= 0 ? 'ipv6addr' : 'ipv4addr' }} = {{ ap.address }}
 	secret = {{ quote(ap.secret) }}

@@ -9,7 +9,7 @@ const callSetSettings = rpc.declare({
 	object: 'luci.peaphole', method: 'set_settings', params: [ 'settings' ], reject: true
 });
 
-const TEXTS = [ 'ssid', 'listen_addr', 'cert', 'key', 'ca' ];
+const TEXTS = [ 'listen_addr', 'secret', 'router_name', 'cert', 'key', 'ca' ];
 const NUMBERS = [ 'listen_port', 'acct_port', 'default_days', 'max_days', 'session_hours', 'retention_days' ];
 
 // The same rule as is_secret() in the backend. Not a regular expression, as that would confuse the
@@ -45,30 +45,40 @@ return view.extend({
 
 	render(result) {
 		const { aps, ...main } = result.settings;
+		const networks = result.networks ?? [];
 		let added = 0;
 		let s, o;
 
-		main.enabled = main.enabled ? '1' : '0';
+		for (const name of [ 'enabled', 'router_is_ap' ])
+			main[name] = main[name] ? '1' : '0';
+
+		// Two fields for the same setting: a list if this router has the network, otherwise text
+		main.ssid_router = main.ssid;
+		main.ssid_other = main.ssid;
 
 		const map = new form.JSONMap({
 			main,
-			aps: aps.map(ap => ({ '.name': ap.id, address: ap.address, has_secret: ap.has_secret }))
+			aps: aps.map(ap => ({ '.name': ap.id, name: ap.name, address: ap.address, own_secret: ap.own_secret ? '1' : '0' }))
 		}, _('PEAPhole settings'), _('A guest server of its own checks the logins to the guest Wi-Fi. It does not change other RADIUS settings on this router.'));
 
 		map.readonly = !L.hasViewPermission();
 
 		s = map.section(form.NamedSection, 'main', 'main', _('Guest server'));
 
-		o = s.option(form.Flag, 'enabled', _('Switched on'), _('Needs all settings on this page.'));
+		o = s.option(form.Flag, 'enabled', _('Switched on'),
+			_('Needs the listen address, the shared secret, the server certificate and an access point.'));
 		o.rmempty = false;
-
-		o = s.option(form.Value, 'ssid', _('Network name (SSID)'),
-			_('Only shown on the card. The Wi-Fi network itself is set up in the access points.'));
-		o.datatype = 'maxlength(32)';
 
 		o = s.option(form.Value, 'listen_addr', _('Listen address'),
 			_('The address of this router that the access points use. The firewall must allow them to reach it.'));
 		o.datatype = 'ipaddr("nomask")';
+
+		o = s.option(form.Value, 'secret', _('Shared secret'),
+			_('The password between the access points and this server. Make one up here, and enter the same one in the settings of the Wi-Fi network. Guests never see it.'));
+		o.password = true;
+		o.placeholder = main.has_secret ? _('Set, not shown') : _('16 to 64 characters');
+		o.validate = (section_id, value) => !value || isSecret(value) ||
+			_('16 to 64 characters, without spaces, quotes, backslash, backtick and $');
 
 		o = s.option(form.Value, 'listen_port', _('Listen port'), _('UDP. Another RADIUS server often uses 1812.'));
 		o.datatype = 'port';
@@ -79,40 +89,6 @@ return view.extend({
 		o.datatype = 'port';
 		o.rmempty = false;
 
-		s = map.section(form.TableSection, 'aps', _('Access points'), [
-			_('Set the same address, port and shared secret in the settings of the access point, under "WPA Enterprise" and "RADIUS".'),
-			' ',
-			_('To see who is online, also set the accounting server there: the same address and shared secret, and the accounting port.')
-		].join(''));
-		s.anonymous = true;
-		s.addremove = true;
-		s.addbtntitle = _('Add access point');
-		// JSONMap counts the sections to name a new one, which can be a name in use after a removal
-		s.handleAdd = function(ev) {
-			return form.TableSection.prototype.handleAdd.call(this, ev, 'new' + (++added));
-		};
-
-		o = s.option(form.Value, 'address', _('Address or subnet'));
-		o.datatype = 'ipaddr';
-		o.placeholder = '192.0.2.10';
-		o.rmempty = false;
-
-		o = s.option(form.Value, 'secret', _('Shared secret'));
-		o.password = true;
-		o.renderWidget = function(section_id, option_index, cfgvalue) {
-			this.placeholder = map.data.get('json', section_id, 'has_secret') == 'true'
-				? _('Set, not shown') : _('16 to 64 characters');
-
-			return form.Value.prototype.renderWidget.call(this, section_id, option_index, cfgvalue);
-		};
-		o.validate = function(section_id, value) {
-			if (!value && map.data.get('json', section_id, 'has_secret') == 'true')
-				return true;
-
-			return isSecret(value) ||
-				_('16 to 64 characters, without spaces, quotes, backslash, backtick and $');
-		};
-
 		s = map.section(form.NamedSection, 'main', 'main', _('Server certificate'),
 			_('Paths of files in PEM format on this router, for example in /etc/peaphole/.'));
 
@@ -122,6 +98,68 @@ return view.extend({
 		o.placeholder = '/etc/peaphole/server.key';
 		o = s.option(form.Value, 'ca', _('CA certificate'));
 		o.placeholder = '/etc/peaphole/ca.pem';
+
+		s = map.section(form.NamedSection, 'main', 'main', _('Access points'),
+			_('The devices that send out the guest Wi-Fi. They ask this server whether a login is correct, and it answers only the devices listed here.'));
+
+		o = s.option(form.Flag, 'router_is_ap', _('This router is an access point'),
+			_('It sends out the guest Wi-Fi itself.'));
+		o.rmempty = false;
+
+		o = s.option(form.Value, 'router_name', _('Name of this access point'), _('Optional, for example "Office". Shown in the history of a guest.'));
+		o.datatype = 'maxlength(64)';
+		o.placeholder = _('This router');
+		o.depends('router_is_ap', '1');
+		o.retain = true;
+
+		s = map.section(form.TableSection, 'aps', _('Other access points'), [
+			_('Enter the address of the access point itself, not of a controller. It should be a fixed address.'),
+			' ',
+			_('In the settings of the access point, choose WPA Enterprise, and enter the listen address and the shared secret for two RADIUS servers: authentication with the listen port, and accounting with the accounting port.')
+		].join(''));
+		s.anonymous = true;
+		s.addremove = true;
+		s.addbtntitle = _('Add access point');
+		// JSONMap counts the sections to name a new one, which can be a name in use after a removal
+		s.handleAdd = function(ev) {
+			return form.TableSection.prototype.handleAdd.call(this, ev, 'new' + (++added));
+		};
+
+		o = s.option(form.Value, 'name', _('Name'));
+		o.datatype = 'maxlength(64)';
+		o.placeholder = _('Office');
+
+		o = s.option(form.Value, 'address', _('Address or subnet'));
+		o.datatype = 'ipaddr';
+		o.placeholder = '192.0.2.10';
+		o.rmempty = false;
+
+		// Only after an upgrade from version 0.2, where every access point had a secret
+		if (aps.some(ap => ap.own_secret)) {
+			o = s.option(form.Flag, 'own_secret', _('Keeps its old secret'));
+			o.rmempty = false;
+		}
+
+		s = map.section(form.NamedSection, 'main', 'main', _('Guest card'),
+			_('What the cards show. The guest server works without it.'));
+
+		o = s.option(form.ListValue, 'ssid_router', _('Network name (SSID)'), networks.length
+			? _('The networks of this router with WPA Enterprise.')
+			: _('This router has no network with WPA Enterprise yet. Create it under "Network" and "Wireless", then choose it here.'));
+		o.value('', _('Not chosen'));
+		networks.forEach(name => o.value(name));
+
+		if (main.ssid && !networks.includes(main.ssid))
+			o.value(main.ssid, _('%s (not found on this router)').format(main.ssid));
+
+		o.depends('router_is_ap', '1');
+		o.retain = true;
+
+		o = s.option(form.Value, 'ssid_other', _('Network name (SSID)'),
+			_('Exactly as in the settings of the access points.'));
+		o.datatype = 'maxlength(32)';
+		o.depends('router_is_ap', '0');
+		o.retain = true;
 
 		s = map.section(form.NamedSection, 'main', 'main', _('Guest accounts'));
 
@@ -147,12 +185,13 @@ return view.extend({
 	handleSave() {
 		return this.map.save(null, true).then(() => {
 			const get = name => this.map.data.get('json', 'main', name) ?? '';
-			const settings = { enabled: get('enabled') == '1' };
+			const settings = { enabled: get('enabled') == '1', router_is_ap: get('router_is_ap') == '1' };
 
 			TEXTS.forEach(name => { settings[name] = get(name).trim(); });
 			NUMBERS.forEach(name => { settings[name] = Number(get(name)); });
+			settings.ssid = settings.router_is_ap ? get('ssid_router') : get('ssid_other').trim();
 			settings.aps = this.map.data.sections('json', 'aps').map(ap => ({
-				id: ap['.name'], address: ap.address ?? '', secret: ap.secret ?? ''
+				id: ap['.name'], name: (ap.name ?? '').trim(), address: ap.address ?? '', own_secret: ap.own_secret == '1'
 			}));
 
 			return callSetSettings(settings);
