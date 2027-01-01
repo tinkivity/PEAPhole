@@ -9,6 +9,9 @@ const START = '/cgi-bin/luci/';
 const GUESTS = '/cgi-bin/luci/admin/services/peaphole/guests';
 const SETTINGS = '/cgi-bin/luci/admin/services/peaphole/settings';
 
+// LuCI reports this when somebody leaves a page that is still loading something
+const CANCELED = 'Error: XHR request aborted by browser';
+
 // Logs in, and collects the errors that the pages report from then on. To open a page of PEAPhole,
 // log in there: LuCI's start page would still be loading, and report canceled requests as errors
 async function logInAt(page: Page, path: string, user: { name: string; password: string }): Promise<string[]> {
@@ -17,7 +20,10 @@ async function logInAt(page: Page, path: string, user: { name: string; password:
 	await page.goto(path);
 	await page.locator('input[name=luci_username]').fill(user.name);
 	await page.locator('input[name=luci_password]').fill(user.password);
-	page.on('pageerror', error => errors.push(error.message));
+	page.on('pageerror', error => {
+		if (error.message != CANCELED)
+			errors.push(error.message);
+	});
 	await page.locator('input[name=luci_password]').press('Enter');
 	await expect(page.locator('input[name=luci_password]')).toHaveCount(0);
 
