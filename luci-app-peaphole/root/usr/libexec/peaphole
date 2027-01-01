@@ -2,7 +2,7 @@
 // Command line of PEAPhole, used by the service and the daily task:
 //   peaphole apply      starts the guest server with the configuration in UCI, or stops it
 //   peaphole stop       stops the guest server
-//   peaphole maintain   deletes old guests, then the same as apply
+//   peaphole maintain   deletes old guests, then the same as apply. A server that is stopped stays stopped
 //   peaphole collect    takes over the reports about connections
 //   peaphole uninstall  stops the guest server and deletes settings, guests and the daily task
 
